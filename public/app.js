@@ -116,6 +116,27 @@ async function viewNew() {
     h('option', { value: 'free' }, 'Free'),
     h('option', { value: 'lean', selected: true }, 'Lean (recommended)'),
     h('option', { value: 'full' }, 'Full'));
+  const areaScope = h('select', { name: 'areaScope', 'aria-label': 'Media area' },
+    h('option', { value: 'auto', selected: true }, 'Automatic'),
+    h('option', { value: 'local' }, 'Only outlets based in…'),
+    h('option', { value: 'national' }, 'Nationwide'),
+    h('option', { value: 'international' }, 'International'));
+  const areaName = inp('areaName', { placeholder: 'California, Austin, Bavaria…', 'aria-label': 'City, state or region', hidden: true });
+  const AREA_HINT = {
+    auto: 'Local stories go to local press near your city; everything else nationwide.',
+    local: 'Only outlets based in this city, state or region: local papers, TV, business journals and state trade press.',
+    national: 'Outlets across the whole country, wherever they’re based.',
+    international: 'No country limit: outlets anywhere that cover the topic.',
+  };
+  const areaHint = h('span', { class: 'hint' }, AREA_HINT.auto);
+  areaScope.addEventListener('change', () => {
+    areaName.hidden = areaScope.value !== 'local';
+    if (areaScope.value === 'local' && !areaName.value.trim()) areaName.value = city.value.trim();
+    areaHint.textContent = AREA_HINT[areaScope.value];
+    if (!areaName.hidden) areaName.focus();
+    preview();
+  });
+  areaName.addEventListener('input', () => preview());
   const hint = (text, id) => h('span', { class: 'hint', id }, text);
   const orgHint = hint('Who is announcing this.');
   const cityHint = hint('For the dateline: “AUSTIN, Texas —”.');
@@ -128,6 +149,7 @@ async function viewNew() {
       field('City', city, cityHint),
       field('Announcement date', when, hint('Leave empty and Relay picks the next good slot (Tue–Thu morning).', 'when-hint')),
       field('Spokesperson', spk, hint('Quoted in the release; Relay drafts the quote for approval.')),
+      h('label', { class: 'f' }, 'Media area', h('div', { class: 'arearow' }, areaScope, areaName), areaHint),
       field('Budget for paid distribution', budget, hint('Free: no paid wire services. Lean: a low-cost wire only if the story needs one. Full: a premium wire (e.g. PR Newswire) when it adds reach.'))));
   const touched = new Set();
   for (const t of [org, city]) t.addEventListener('input', () => touched.add(t));
@@ -150,7 +172,7 @@ async function viewNew() {
       reads.replaceChildren(...[
         h('span', { class: 'eyebrow' }, 'Relay reads this as'), ' ',
         h('strong', {}, `${r.topic.label}${r.sector ? ` · ${r.sector}` : ''}`), '. ',
-        r.terms.length ? ['It will search recent news for ', ...r.terms.flatMap((t, i) => [i ? ', ' : '', h('em', {}, `“${t}”`)]), r.local ? ` near ${r.local}` : '', '. '] : '',
+        r.terms.length ? ['It will search recent news for ', ...r.terms.flatMap((t, i) => [i ? ', ' : '', h('em', {}, `“${t}”`)]), r.local ? (r.scope === 'local' ? `, and only use outlets based in ${r.local}` : ` near ${r.local}`) : '', '. '] : '',
         r.claude ? 'Claude will also name the trade press for this sector, and Relay checks each one has recent coverage before using it.' : 'Not the right sector? Type it in below.'].flat(3).filter((x) => x !== ''));
     }, 350);
   };
@@ -206,7 +228,7 @@ async function viewNew() {
   function readBrief() {
     const d = Object.fromEntries(new FormData(form));
     return {
-      news: news.value, org: org.value, city: city.value, sector: sector.value, launchAt: when.value || '', budget: budget.value,
+      news: news.value, org: org.value, city: city.value, sector: sector.value, area: { scope: areaScope.value, name: areaName.value.trim() }, launchAt: when.value || '', budget: budget.value,
       spokesperson: { name: spk.value, title: d.spokespersonTitle }, contact: { name: d.contactName, email: d.contactEmail },
       regionName: d.regionName, region: d.region, website: site.value, productUrl: d.productUrl, facts: d.facts, quote: d.quote,
       about: d.about, audience: d.audience, publicCompany: Boolean(d.publicCompany), claimsSubstantiated: Boolean(d.claimsSubstantiated),
@@ -632,7 +654,8 @@ async function media(c) {
     searched.length ? h('p', { class: 'small muted' },
       c.analysis.sector ? `Sector: ${c.analysis.sector}. ` : '',
       `Searched recent news for ${searched.map((t) => `“${t}”`).join(', ')}.`,
-      dq.trade?.length ? ` Trade press with recent coverage: ${dq.trade.map((o) => o.name).join(', ')}.` : '') : null,
+      dq.trade?.length ? ` Trade press with recent coverage: ${dq.trade.map((o) => o.name).join(', ')}.` : '',
+      dq.scope === 'local' && dq.local ? ` Media area: outlets based in ${dq.local} (${(dq.areaOutlets || []).length} found${dq.areaBy === 'claude' ? ', checked by Claude' : dq.areaBy === 'guess' ? ', judged from names and coverage' : ''}${c.targeting?.excluded?.outOfArea ? `; ${c.targeting.excluded.outOfArea} outside the area left out` : ''}).` : '') : null,
     locked ? h('div', { class: 'banner' }, 'This campaign has launched, so its media list is locked.') : null,
     h('div', { class: 'spread' },
       h('div', {},

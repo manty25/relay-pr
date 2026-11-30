@@ -215,6 +215,25 @@ verify. Live launch needs a successful test from the current sender address.
   Without Claude it fills in the About text from the site's own description. When you build, the site is also
   given to Claude as background for the release and boilerplate, and numbers from it pass the fact check.
 
+### Media area
+
+**Media area** in The basics decides where the media list comes from:
+
+| Choice | What Relay does |
+|---|---|
+| **Automatic** (default) | Local stories (openings, events, community news) go to press near your city; everything else goes nationwide. |
+| **Only outlets based in…** | Type a city, state or region (e.g. California). Searches are limited to that place, and only outlets based there are kept: local papers and TV, business journals, and state trade press such as a state legal newspaper. National outlets are left out even if they cover the place. |
+| **Nationwide** | Outlets across the country, wherever they're based. |
+| **International** | No country limit. |
+
+How Relay knows where an outlet is based:
+- **With Claude:** Claude judges each candidate outlet once per area, and the answer is cached. Claude also suggests
+  local outlets for the sector, and those are checked against live news before use.
+- **Without Claude:** Relay uses the outlet's name and domain (e.g. California Globe), plus repeated recent coverage
+  of the place by outlets that aren't national.
+
+The Media list says how many outlets in the area were found, and how many outside it were left out.
+
 ### Any sector
 
 Every new campaign works out which beat its story belongs to, whether that's legal services, defense, consumer goods,

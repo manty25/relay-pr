@@ -3,6 +3,7 @@ import { OUTLETS } from '../knowledge/outlets.js';
 import { TOPIC_BY_ID } from '../knowledge/topics.js';
 import { demoDeskContact, isSuppressed, pitchedRecently } from './contacts.js';
 import { domainOf } from './discovery.js';
+import { registrable } from './research.js';
 
 const REGION_TZ = { us: 'America/New_York', uk: 'Europe/London', eu: 'Europe/Berlin', global: 'America/New_York', local: '' };
 const MIN_RELEVANCE = 0.2;
@@ -63,11 +64,12 @@ const maxAgeDays = (place) => (place ? 365 : 90);
 const PLACEHOLDER_DOMAINS = new Set(['local-tv.example', 'local-paper.example']);
 
 // Outlets found by live news search that are not in the seed database (TG-3: recent topical coverage).
-function discoveredOutlets(articlesByDomain, known, { region, place }) {
+function discoveredOutlets(articlesByDomain, known, { region, place, areaSet = null }) {
   const now = Date.now();
   const out = [];
   for (const [domain, arts] of articlesByDomain) {
-    if (!domain || known.has(domain) || findOutlet(domain) || NOT_OUTLETS.test(domain) || !inRegion(domain, region)) continue;
+    if (!domain || known.has(domain) || findOutlet(domain) || NOT_OUTLETS.test(domain) || (region && !inRegion(domain, region))) continue;
+    if (areaSet && !areaSet.has(registrable(domain))) continue;
     const recent = arts.filter((a) => (!a.date || now - new Date(a.date).getTime() <= maxAgeDays(place) * 86400000) && aboutPlace(a, place));
     if (!recent.length) continue;
     const name = recent.find((a) => a.outlet)?.outlet || domain;
@@ -100,7 +102,11 @@ export function buildTargets({ brief, cls, nw, flags, discovery, contacts = [], 
   }
   // Newly discovered outlets: test desks in test mode; in live mode they become "add a reporter" suggestions.
   const place = discovery?.query?.local || '';
-  const found = discoveredOutlets(articlesByDomain, covered, { region: brief.region, place });
+  // A chosen media area limits the list to outlets based there (when Relay knows which those are).
+  const areaSet = discovery?.query?.scope === 'local' && Array.isArray(discovery.query.areaOutlets) ? new Set(discovery.query.areaOutlets) : null;
+  const inArea = (c) => !areaSet || areaSet.has(registrable(c.domain || '')) || (place && new RegExp(`\\b${place.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(`${c.outlet || ''} ${(c.tags || []).join(' ')}`));
+  const intl = discovery?.query?.scope === 'international';
+  const found = discoveredOutlets(articlesByDomain, covered, { region: intl ? '' : brief.region, place, areaSet });
   if (place && found.length) for (let i = pool.length - 1; i >= 0; i--) if (PLACEHOLDER_DOMAINS.has(pool[i].domain)) pool.splice(i, 1);
   const suggestions = [];
   for (const o of found) {
@@ -114,9 +120,10 @@ export function buildTargets({ brief, cls, nw, flags, discovery, contacts = [], 
     weak: { 1: 0, 2: 0.8, 3: 1 },
   }[nw.verdict];
 
-  const excluded = { offBeat: 0, suppressed: 0, recentlyPitched: 0, tier: 0, local: 0 };
+  const excluded = { offBeat: 0, suppressed: 0, recentlyPitched: 0, tier: 0, local: 0, outOfArea: 0 };
   const scored = [];
   for (const c of pool) {
+    if (!inArea(c)) { excluded.outOfArea++; continue; }
     const rel = relevance(c.beats, cls.beats, cls.specificBeats || []);
     const rec = recency(c, articlesByDomain, terms, place);
     // Covering this exact topic in the last 90 days is the strongest relevance signal there is (TG-3),

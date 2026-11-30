@@ -161,9 +161,9 @@ Return:
 - beat: the same as a short lowercase slug with hyphens (e.g. "legal", "defense", "consumer-goods").
 - techProduct: true only if the thing announced is itself a software, hardware or internet product that tech reporters would cover.
 - phrases: 2-4 short search phrases (1-3 words each) that news articles on this beat use, most specific first. No company names, and no generic words like "services" or "business" on their own.
-- outlets: up to 8 real trade or specialist publications that cover this beat in the release's region, with their main website domain (e.g. {"name":"Defense News","domain":"defensenews.com"}). Only publications you are confident exist; leave it empty if unsure. No general national newspapers.`;
+- outlets: up to 8 real trade or specialist publications that cover this beat in the release's region (if a media area is given, prefer outlets based in that area, such as its local business journals and state trade press), with their main website domain (e.g. {"name":"Defense News","domain":"defensenews.com"}). Only publications you are confident exist; leave it empty if unsure. No general national newspapers.`;
 
-export async function inferCoverage({ news, facts = [], audience = '', region = '', sector = '' }) {
+export async function inferCoverage({ news, facts = [], audience = '', region = '', sector = '', area = null }) {
   const stream = client().beta.messages.stream({
     model: MODEL,
     max_tokens: 2500,
@@ -172,7 +172,7 @@ export async function inferCoverage({ news, facts = [], audience = '', region = 
     thinking: { type: 'adaptive' },
     output_config: { effort: 'low', format: { type: 'json_schema', schema: COVERAGE_SCHEMA } },
     system: COVERAGE_SYSTEM,
-    messages: [{ role: 'user', content: `<release region="${region || 'us'}">\n<headline>${news}</headline>\n<facts>\n${facts.slice(0, 6).map((f) => `- ${f}`).join('\n')}\n</facts>\n<audience>${audience}</audience>${sector ? `\n<sector_stated_by_user>${sector}</sector_stated_by_user>` : ''}\n</release>` }],
+    messages: [{ role: 'user', content: `<release region="${region || 'us'}">\n<headline>${news}</headline>\n<facts>\n${facts.slice(0, 6).map((f) => `- ${f}`).join('\n')}\n</facts>\n<audience>${audience}</audience>${sector ? `\n<sector_stated_by_user>${sector}</sector_stated_by_user>` : ''}${area?.scope === 'local' && area.name ? `\n<media_area>${area.name}</media_area>` : ''}\n</release>` }],
   });
   const msg = await stream.finalMessage();
   if (msg.stop_reason === 'refusal' || msg.stop_reason === 'max_tokens') throw new Error(`Claude did not finish (${msg.stop_reason})`);
@@ -240,4 +240,27 @@ export async function translateCategory(cat) {
   if (msg.stop_reason === 'refusal' || msg.stop_reason === 'max_tokens') throw new Error(`Claude did not finish (${msg.stop_reason})`);
   const d = JSON.parse(msg.content.filter((b) => b.type === 'text').map((b) => b.text).join(''));
   return Object.fromEntries(LANGS.map((l) => [l, (d[l] || []).map((x) => String(x).trim()).filter((x) => x && x.split(/\s+/).length <= 3).slice(0, 3)]));
+}
+
+// Which outlets are based in an area: the caller caches the answers per outlet.
+const AREA_SCHEMA = obj({ based: arr(str) });
+export async function classifyOutletAreas({ area, outlets }) {
+  const stream = client().beta.messages.stream({
+    model: MODEL,
+    max_tokens: 3000,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    thinking: { type: 'adaptive' },
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: AREA_SCHEMA } },
+    system: `You decide which news outlets are based in a given area, for a PR person building a local media list.
+Count an outlet as based in the area if it is headquartered there or is a local or regional edition for it: city and regional papers, local TV and radio, local business journals (including a city edition of a chain), and trade press focused on that state or region (e.g. a state legal newspaper).
+Do NOT count national or international outlets, even if they often cover the area. If you are not sure, leave it out.
+Return the domains of the outlets that are based in the area, exactly as given.`,
+    messages: [{ role: 'user', content: `Area: ${area}\nOutlets:\n${outlets.map((o) => `- ${o.domain} (${o.name})`).join('\n')}` }],
+  });
+  const msg = await stream.finalMessage();
+  if (msg.stop_reason === 'refusal' || msg.stop_reason === 'max_tokens') throw new Error(`Claude did not finish (${msg.stop_reason})`);
+  const d = JSON.parse(msg.content.filter((b) => b.type === 'text').map((b) => b.text).join(''));
+  const given = new Set(outlets.map((o) => o.domain));
+  return (d.based || []).map((x) => String(x).toLowerCase().trim()).filter((x) => given.has(x));
 }

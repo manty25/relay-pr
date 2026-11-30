@@ -11,7 +11,7 @@
     "relay": "./cli.js"
   },
   "scripts": {
-    "start": "node server.js",
+    "start": "node --max-old-space-size=320 server.js",
     "demo": "node cli.js demo",
     "test": "node --test --test-concurrency=1 test/*.test.js"
   },

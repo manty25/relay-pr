@@ -69,7 +69,14 @@ export async function googleNewsSearch(query, { region = 'US', lang = 'en', fetc
 
 // Builds a topical query from the brief: key nouns + beats, excluding the org itself.
 const LOCAL_TOPICS = new Set(['local', 'event', 'nonprofit']);
-export const isLocalStory = (brief, cls) => Boolean(brief.city) && (LOCAL_TOPICS.has(cls.topic?.id) || (cls.specificBeats || []).includes('local'));
+// The place the media list is limited to ('' = no geographic limit within the region).
+export function placeOf(brief, cls) {
+  const scope = brief.area?.scope || 'auto';
+  if (scope === 'local') return brief.area?.name || brief.city || '';
+  if (scope !== 'auto') return '';
+  return brief.city && (LOCAL_TOPICS.has(cls.topic?.id) || (cls.specificBeats || []).includes('local')) ? brief.city : '';
+}
+export const isLocalStory = (brief, cls) => Boolean(placeOf(brief, cls));
 
 const STOP = new Set(('the a an and or of for to in on with by at from as is are its it this that new today launches launched announces announced unveils introduces '
   + 'will has have their our we us opens open services service small large businesses business company companies customers clients people offers offering offer '
@@ -77,7 +84,7 @@ const STOP = new Set(('the a an and or of for to in on with by at from as is are
   + 'introducing announce introduce support supports free fixed wins win won deliver delivers').split(' '));
 
 export function topicQuery(brief, cls, hint = null) {
-  const skip = new Set([...brief.org.toLowerCase().split(/\s+/), ...String(brief.city || '').toLowerCase().split(/\s+/)]);
+  const skip = new Set([...brief.org.toLowerCase().split(/\s+/), ...String(brief.city || '').toLowerCase().split(/\s+/), ...String(brief.area?.name || '').toLowerCase().split(/\s+/)]);
   const text = ` ${[brief.news, ...(brief.facts || [])].join(' ').toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').replace(/\s+/g, ' ')} `;
   // 1. Sector phrases (e.g. "legal services", "law firm") lead: they are what the right reporters write about.
   // Claude's phrases for the beat come first when present; Relay's own vocabulary follows.
@@ -94,9 +101,10 @@ export function topicQuery(brief, cls, hint = null) {
   const gdelt = sector.length ? `(${sector.slice(0, 3).map(q).join(' OR ')})` : terms.length ? `(${terms.map(q).join(' OR ')})` : cls.beats[0];
   const news = sector.length ? [q(sector[0]), ...distinct.slice(0, 1)].join(' ') : terms.slice(0, 3).join(' ');
   // Local stories are only news to local press: search within the place, and remember it for filtering.
-  if (isLocalStory(brief, cls)) return { terms, local: brief.city, gdelt: `${gdelt} "${brief.city}"`, news: `${sector[0] ? q(sector[0]) : terms.slice(0, 2).join(' ')} "${brief.city}"` };
+  const place = placeOf(brief, cls);
+  if (place) return { terms, local: place, scope: brief.area?.scope || 'auto', gdelt: `${gdelt} "${place}"`, news: `${sector[0] ? q(sector[0]) : terms.slice(0, 2).join(' ')} "${place}"` };
   const extra = (hint?.phrases || []).slice(1, 3).map((p) => q(p.toLowerCase()));
-  return { terms, gdelt, news, extra };
+  return { terms, gdelt, news, extra, scope: brief.area?.scope || 'auto' };
 }
 
 export async function discoverCoverage(brief, cls, opts = {}) {

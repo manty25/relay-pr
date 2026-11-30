@@ -71,6 +71,9 @@ export function normalizeBrief(input) {
     city: b.city || inferCity(news, String(b.org || '')),
     cityInferred: !b.city && Boolean(inferCity(news, String(b.org || ''))),
     regionName: b.regionName || b.state || '',
+    // Where the media list should come from: auto (local stories stay local), local (outlets based in a named
+    // city, state or region), national (the whole country) or international.
+    area: (() => { const a = b.area || {}; const scope = ['auto', 'local', 'national', 'international'].includes(a.scope || b.areaScope) ? (a.scope || b.areaScope) : 'auto'; return { scope, name: String(a.name ?? b.areaName ?? '').trim().slice(0, 60) }; })(),
     region,
     timezone,
     launchAt: b.launchAt || b.date || '',

@@ -13,9 +13,12 @@ import { currentPlan } from '../plans.js';
 import { personById, asContact, fitFor, personKeyOf } from './people.js';
 import { outletFacts, enrichCampaignProfiles } from './profiles.js';
 import { writeOffline, quoteParagraph } from '../generate/offline.js';
-import { llmAvailable, writeWithClaude, repairWithClaude, inferCoverage, extractFromWebsite, MODEL } from '../generate/claude.js';
+import { llmAvailable, writeWithClaude, repairWithClaude, inferCoverage, extractFromWebsite, classifyOutletAreas, MODEL } from '../generate/claude.js';
 import { readWebsite, siteText, offlineSuggestions } from './website.js';
 import { addCategory } from './harvest.js';
+import { outletsInArea } from './area.js';
+import { registrable } from './research.js';
+import { OUTLETS } from '../knowledge/outlets.js';
 import { pitchFor, followUpFor, releaseText, wirePackage, newsroomHtml, defaultOpener } from '../generate/compose.js';
 import { TK } from './brief.js';
 import { sendEmail } from '../distribute/email.js';
@@ -71,6 +74,7 @@ export async function createCampaign(input, opts = {}) {
 
   const disc = opts.discover === false ? { ok: false, reason: 'discovery disabled', articles: [], query: topicQuery(brief, cls, hint) } : await discoverCoverage(brief, cls, { ...opts, hint });
   c.discovery = { ok: disc.ok, reason: disc.reason, query: disc.query || topicQuery(brief, cls, hint), articleCount: disc.articles.length, sample: disc.articles.slice(0, 80) };
+  await judgeArea(c, disc, opts);
   retarget(c, disc);
   await generateAssets(c, { useClaude: opts.useClaude });
   c.status = 'ready';
@@ -120,7 +124,7 @@ export function previewBrief(input) {
   const brief = normalizeBrief(input);
   const cls = classify(brief);
   const q = topicQuery(brief, cls);
-  return { topic: cls.topic, sector: brief.sector || (cls.specificBeats[0] || '').replace(/-/g, ' '), beats: cls.beats, specificBeats: cls.specificBeats, terms: q.terms, local: q.local || '', claude: llmAvailable() };
+  return { topic: cls.topic, sector: brief.sector || (cls.specificBeats[0] || '').replace(/-/g, ' '), beats: cls.beats, specificBeats: cls.specificBeats, terms: q.terms, local: q.local || '', scope: brief.area.scope, claude: llmAvailable() };
 }
 
 export function applyHint(cls, hint) {
@@ -129,6 +133,23 @@ export function applyHint(cls, hint) {
   const drop = hint.techProduct ? [] : ['tech', 'consumer-tech'];
   cls.beats = [...new Set([...cls.specificBeats, 'business', ...cls.beats.filter((b) => !drop.includes(b))])];
   return cls;
+}
+
+// A local media area (e.g. "California"): work out which candidate outlets are based there. The media list is
+// then limited to those (TG-area). Claude judges outlets it hasn't seen; otherwise names and coverage are used.
+async function judgeArea(c, disc, opts = {}) {
+  const q = c.discovery.query || {};
+  if (!q.local || q.scope !== 'local') return;
+  const counts = new Map();
+  for (const a of disc.articles || []) { const d = registrable(a.domain || ''); if (!d) continue; const o = counts.get(d) || { domain: d, name: a.outlet || d, n: 0 }; o.n++; counts.set(d, o); }
+  for (const o of q.trade || []) if (!counts.has(registrable(o.domain))) counts.set(registrable(o.domain), { domain: registrable(o.domain), name: o.name, n: 1 });
+  for (const x of campaignContacts(c, disc)) { const d = registrable(x.domain || ''); if (d && !counts.has(d)) counts.set(d, { domain: d, name: x.outlet || d, n: 0 }); }
+  for (const o of OUTLETS) { const d = registrable(o.domain.split('/')[0]); if (!counts.has(d)) counts.set(d, { domain: d, name: o.name, n: 0 }); }
+  const candidates = [...counts.values()].sort((a, b) => b.n - a.n).slice(0, 120);
+  const classify = opts.areaClassify || (opts.useClaude !== false && llmAvailable() ? classifyOutletAreas : null);
+  const r = await outletsInArea(q.local, candidates, { classify, articles: disc.articles || [] }).catch(() => ({ inArea: [], by: 'error' }));
+  c.discovery.query = { ...q, areaOutlets: r.inArea, areaBy: r.by };
+  if (disc.query) disc.query = c.discovery.query;
 }
 
 function retarget(c, disc) {
