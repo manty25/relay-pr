@@ -267,11 +267,23 @@ export function startHarvestScheduler({ translate } = {}) {
   if (!harvestEnabled()) return null;
   // A run interrupted by a restart is marked as such.
   const s = loadState();
-  if (s.running) { s.running = null; s.runs = [{ startedAt: s.runs?.[0]?.startedAt || '', finishedAt: new Date().toISOString(), interrupted: true, tasks: 0, verifiedGained: 0 }, ...(s.runs || [])].slice(0, 30); saveState(s); }
+  if (s.running) {
+    // The last run died with the process. Don't restart it straight away (that can turn one bad run into a
+    // crash loop): wait 6 hours, and after two interruptions in a day, skip the rest of the day.
+    const today = new Date().toISOString().slice(0, 10);
+    const n = s.interruptions?.date === today ? s.interruptions.n + 1 : 1;
+    s.interruptions = { date: today, n };
+    s.backoffUntil = new Date(Date.now() + 6 * 3600000).toISOString();
+    if (n >= 2) s.lastRunDate = today;
+    s.runs = [{ startedAt: s.running.startedAt || '', finishedAt: new Date().toISOString(), interrupted: true, tasks: s.running.done || 0, verifiedGained: 0 }, ...(s.runs || [])].slice(0, 30);
+    s.running = null;
+    saveState(s);
+    console.error(`Daily research: the last run was interrupted (${n} today); next attempt after ${s.backoffUntil}.`);
+  }
   const tick = () => {
     const st = loadState();
     const now = new Date();
-    if (!harvestRunning() && st.lastRunDate !== now.toISOString().slice(0, 10) && now.getUTCHours() >= harvestHour()) {
+    if (!harvestRunning() && st.lastRunDate !== now.toISOString().slice(0, 10) && now.getUTCHours() >= harvestHour() && !(st.backoffUntil && new Date(st.backoffUntil) > now)) {
       runHarvest({ translate }).catch((e) => console.error('daily research', e.message));
     }
   };

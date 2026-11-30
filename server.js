@@ -18,7 +18,7 @@ import { llmAvailable, MODEL, translateCategory } from './src/generate/claude.js
 import { runHarvest, harvestRunning, coverageReport, loadState as harvestState, addCategory, removeCategory, startHarvestScheduler, harvestEnabled, nextRunAt, harvestHour } from './src/engine/harvest.js';
 import { TOPICS } from './src/knowledge/topics.js';
 import { runResearch, researchState, researchEnabled } from './src/engine/campaign.js';
-import { searchDirectory, directoryStats, forgetJournalist, directoryCsv } from './src/engine/directory.js';
+import { searchDirectory, directoryStats, forgetJournalist, directoryCsv, flushDirectory } from './src/engine/directory.js';
 import { currentPlan, PLANS, upgradeUrl } from './src/plans.js';
 import { apolloEnabled, apolloCap } from './src/engine/apollo.js';
 import { listPeople, allTags, peopleStats, tagPeople, removePerson, personById, personKeyOf, fitFor } from './src/engine/people.js';
@@ -292,7 +292,7 @@ export function createServer() {
         return res.end();
       }
       if (parts[1] === 'newsroom') return serveFile(res, newsroomRoot(), parts.slice(2).join('/') || '');
-      if (url.pathname === '/healthz') return send(res, 200, { ok: true }); // public, for the host's health checks
+      if (url.pathname === '/healthz') return send(res, 200, { ok: true, memoryMb: Math.round(process.memoryUsage().rss / 1e6) }); // public, for the host's health checks
       if (!authorized(req)) { res.writeHead(401, { 'www-authenticate': 'Basic realm="Relay"' }); return res.end('Authentication required'); }
       if (parts[1] === 'api') return await api(req, res, parts, url);
       return serveFile(res, PUBLIC, url.pathname === '/' ? 'index.html' : url.pathname.slice(1));
@@ -330,7 +330,11 @@ export function start({ port = PORT, host = HOST } = {}) {
   });
   startScheduler();
   // Shortly after start, look up recent articles for anyone who has none yet.
-  if (process.env.RELAY_OFFLINE !== '1') setTimeout(() => startArticleBackfill(allPeople).catch(() => null), 5000).unref();
+  // Background work must never take the server down: log stray errors instead of exiting.
+  process.on('unhandledRejection', (e) => console.error('unhandled rejection:', e?.stack || e));
+  process.on('uncaughtException', (e) => console.error('uncaught exception:', e?.stack || e));
+  for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { flushDirectory(); process.exit(0); });
+  if (process.env.RELAY_OFFLINE !== '1') setTimeout(() => startArticleBackfill(allPeople, { concurrency: 2 }).catch(() => null), 3 * 60000).unref();
   const tick = startHarvestScheduler({ translate: llmAvailable() ? translateCategory : null });
   if (tick) { tick.unref?.(); console.log(`Daily journalist research: on, ${String(harvestHour()).padStart(2, '0')}:00 UTC`); }
   return server;

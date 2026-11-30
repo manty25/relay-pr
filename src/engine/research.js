@@ -145,8 +145,20 @@ export class PoliteFetcher {
       if (!res.ok) return null;
       const type = res.headers.get('content-type') || '';
       if (type && !/html|xml|rss|atom|text\/plain/i.test(type)) return null;
-      const text = await res.text();
-      return text.length > MAX_BYTES ? text.slice(0, MAX_BYTES) : text;
+      const len = Number(res.headers.get('content-length') || 0);
+      if (len > MAX_BYTES * 4) { res.body?.cancel?.().catch(() => {}); return null; }
+      if (!res.body?.getReader) { const text = await res.text(); return text.length > MAX_BYTES ? text.slice(0, MAX_BYTES) : text; }
+      // Stop reading once we have enough: some pages are tens of megabytes.
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let text = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        text += dec.decode(value, { stream: true });
+        if (text.length >= MAX_BYTES) { reader.cancel().catch(() => {}); break; }
+      }
+      return text.slice(0, MAX_BYTES);
     } catch { this.errors++; return null; } finally { clearTimeout(t); }
   }
   async allowed(url) {

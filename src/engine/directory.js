@@ -1,6 +1,8 @@
 // The Relay directory: journalists and outlets found by research, accumulated across campaigns
 // and indexed by beat, topic and search terms. Kept separate from imported contact lists (RS-7).
-import { readJson, writeJson, globalFile } from '../store.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { readJson, globalFile, ensureDir } from '../store.js';
 import { isSuppressed, loadSuppression, suppress } from './contacts.js';
 import { slug } from '../util.js';
 
@@ -9,10 +11,35 @@ const O_FILE = () => globalFile('directory/outlets.json');
 const MAX_ARTICLES = 12;
 export const STALE_DAYS = 365; // RS-6
 
-export const loadJournalists = () => readJson(J_FILE(), []);
-export const loadOutlets = () => readJson(O_FILE(), []);
-export const saveJournalists = (list) => writeJson(J_FILE(), list);
-export const saveOutlets = (list) => writeJson(O_FILE(), list);
+// The directory lives in memory and is written to disk a couple of seconds after the last change (and on
+// shutdown). Re-reading and rewriting a multi-megabyte file for every single update starved the server.
+const cache = new Map(); // file → { data, timer, dirty }
+function cached(file) {
+  let c = cache.get(file);
+  if (!c) { c = { data: readJson(file, []), timer: null, dirty: false }; cache.set(file, c); }
+  return c;
+}
+function writeFile(file) {
+  const c = cache.get(file);
+  if (!c?.dirty) return;
+  clearTimeout(c.timer); c.timer = null; c.dirty = false;
+  ensureDir(path.dirname(file));
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(c.data));
+  fs.renameSync(tmp, file);
+}
+function store(file, list) {
+  const c = cached(file);
+  c.data = list; c.dirty = true;
+  if (!c.timer) { c.timer = setTimeout(() => { try { writeFile(file); } catch (e) { console.error('directory write', e.message); } }, 2000); c.timer.unref?.(); }
+}
+export function flushDirectory() { for (const file of cache.keys()) { try { writeFile(file); } catch (e) { console.error('directory write', e.message); } } }
+process.once('exit', flushDirectory);
+
+export const loadJournalists = () => cached(J_FILE()).data;
+export const loadOutlets = () => cached(O_FILE()).data;
+export const saveJournalists = (list) => store(J_FILE(), list);
+export const saveOutlets = (list) => store(O_FILE(), list);
 
 const bump = (obj, keys) => { for (const k of keys || []) if (k) obj[k] = (obj[k] || 0) + 1; return obj; };
 export const journalistId = (name, domain) => `${slug(name)}@${domain}`;
