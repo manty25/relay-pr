@@ -198,6 +198,28 @@ On a campaign's **Launch** tab, **Send me a test email** sends one real message 
 campaign's sender address to the address you choose. A failure says what to fix, for example which domain to
 verify. Live launch needs a successful test from the current sender address.
 
+### Automatic reply logging
+
+Without this, journalists' replies go to the media contact's inbox and you log them on the Results tab. With it,
+each pitch gets its own reply address (`r-<code>@replies.yourdomain.com`), and for every reply Relay:
+- logs it on the right journalist and sorts it (interested, declined, question, not my beat, opt-out, out of
+  office), using Claude, or keyword rules without it;
+- honours opt-outs and stops follow-ups (an out-of-office doesn't count as a reply, so follow-ups still go);
+- forwards it to your inbox, where replying goes straight to the journalist.
+
+Pitches still come from your normal sender address.
+
+Setup:
+1. **Resend → Domains:** add a subdomain such as `replies.yourdomain.com`, enable receiving, and add the MX record
+   Resend shows at your DNS provider. Your main domain's email is unaffected.
+2. **Resend → Webhooks:** add `https://<your Relay address>/webhooks/resend` for the `email.received` event, and
+   copy its signing secret (`whsec_…`).
+3. **Render → Environment:** set `RELAY_REPLY_DOMAIN=replies.yourdomain.com` and `RESEND_WEBHOOK_SECRET=whsec_…`.
+   Optionally set `RELAY_REPLY_FORWARD_TO`; by default replies go to the campaign's media contact, then the sender.
+
+The webhook only accepts requests signed with that secret. The Resend API key needs full access (not sending-only),
+because Relay fetches each reply's text through the API.
+
 ### The New Campaign page
 
 - **Sector (optional, in The basics):** leave it empty and Relay works it out (its guess shows in the box); type one

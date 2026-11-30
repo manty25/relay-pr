@@ -541,7 +541,7 @@ export async function runJobs(c, { all = false, now = new Date(), simulateReplie
       if (declinedIds(c).has(p.targetId) && job.stage !== 'exclusive_offer') { skip('reporter declined or opted out'); continue; }
       if (p.stage === 'launch' && c.events.some((e) => e.type === 'reply' && e.kind === 'interested' && e.stage === 'exclusive_offer' && e.targetId === p.targetId)) { skip('outlet has the exclusive'); continue; }
       if (budget <= 0) break; // OP-3 throttle; remaining jobs wait for the next tick
-      const rec = await sendEmail(c, { to: p.email, subject: p.subject, text: p.body, key: job.id });
+      const rec = await sendEmail(c, { to: p.email, subject: p.subject, text: p.body, key: job.id, targetId: p.targetId });
       budget--;
       if (!rec.error && c.mode === 'live') recordPitch(p.email, c.id); // TG-6 history tracks real outreach only
       done(job, rec);

@@ -6,6 +6,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { campaignDir, writeText, audit, readJson, writeJson } from '../store.js';
 import { hash, isEmail } from '../util.js';
+import { inboundEnabled, replyAddressFor } from './inbound.js';
 
 const KEYS = { resend: 'RESEND_API_KEY', postmark: 'POSTMARK_TOKEN', sendgrid: 'SENDGRID_API_KEY' };
 // Which provider keys are set (names only, never values).
@@ -34,7 +35,7 @@ async function postJson(url, body, headers) {
   return res.json().catch(() => ({}));
 }
 
-async function deliver(provider, msg) {
+export async function deliver(provider, msg) {
   const { from, to, subject, text, replyTo, listUnsubscribe } = msg;
   const extra = listUnsubscribe ? { 'List-Unsubscribe': `<mailto:${listUnsubscribe}?subject=unsubscribe>` } : {};
   if (provider === 'resend') {
@@ -61,13 +62,16 @@ export async function sendEmail(campaign, message) {
   if (sent[idem]) return { ...sent[idem], duplicate: true };
 
   const brief = campaign.brief;
+  const provider = emailProvider();
   const fromAddr = brief.sender.email || process.env.RELAY_FROM_EMAIL || 'relay@localhost';
   const from = `${brief.sender.name || brief.contact.name} <${fromAddr}>`;
-  const base = { from, to, subject, text, replyTo: isEmail(brief.contact.email) ? brief.contact.email : undefined, listUnsubscribe: fromAddr };
+  // Replies: a per-journalist address on the reply subdomain when automatic reply logging is set up (Resend
+  // inbound); otherwise the media contact, so replies land in your inbox either way.
+  const auto = provider === 'resend' && inboundEnabled() && message.targetId ? replyAddressFor(campaign, message.targetId) : '';
+  const base = { from, to, subject, text, replyTo: auto || (isEmail(brief.contact.email) ? brief.contact.email : undefined), listUnsubscribe: fromAddr };
   const outboxPath = path.join(campaignDir(campaign.id), 'outbox', 'email', `${String(Date.now()).slice(-9)}-${idem}.eml`);
   writeText(outboxPath, eml({ ...base, headers: { 'X-Relay-Mode': campaign.mode, 'X-Relay-Key': key } }));
 
-  const provider = emailProvider();
   let delivered = 'outbox', error = null, deliveredTo = null;
   try {
     if (campaign.mode === 'live' && provider !== 'outbox') {

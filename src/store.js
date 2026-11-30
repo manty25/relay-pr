@@ -33,6 +33,12 @@ export const campaignDir = (cid) => path.join(dataDir(), 'campaigns', cid);
 export const campaignFile = (cid) => path.join(campaignDir(cid), 'campaign.json');
 
 export function saveCampaign(c) {
+  // Replies logged by the inbound webhook while this copy was in memory (e.g. during a send run) are kept.
+  const prev = readJson(campaignFile(c.id), null);
+  if (prev?.events?.length && Array.isArray(c.events)) {
+    const have = new Set(c.events.map((e) => e.message?.emailId).filter(Boolean));
+    for (const e of prev.events) if (e.message?.emailId && !have.has(e.message.emailId)) { c.events.push(e); have.add(e.message.emailId); }
+  }
   c.updatedAt = new Date().toISOString();
   writeJson(campaignFile(c.id), c);
   return c;

@@ -916,7 +916,7 @@ async function launch(c) {
   else conn.replaceChildren();
   const delivery = h('section', { class: 'sec' }, h('h4', {}, '3 · Email delivery'),
     st.email && st.email !== 'outbox'
-      ? h('p', { style: 'margin-top:12px' }, `Pitches go out through ${PROVIDER[st.email] || st.email}, from your sender address above. Replies come to ${/^[^\s@\[]+@[^\s@]+\.[^\s@]+$/.test(c.brief.contact.email || '') ? c.brief.contact.email : 'your sender address (add a media contact email to change that)'}.${st.testInbox ? ' In test mode, a copy of every pitch also goes to your test inbox.' : ''}`)
+      ? h('p', { style: 'margin-top:12px' }, `Pitches go out through ${PROVIDER[st.email] || st.email}, from your sender address above. ${st.replies?.enabled ? `Replies go to a unique address on ${st.replies.domain} for each journalist: Relay logs and sorts them here, then forwards them to ${st.replies.forwardTo || (/^[^\s@\[]+@[^\s@]+\.[^\s@]+$/.test(c.brief.contact.email || '') ? c.brief.contact.email : 'your sender address')}.${st.replies.webhookSecret ? '' : ' (Set RESEND_WEBHOOK_SECRET to finish setup.)'}` : `Replies come to ${/^[^\s@\[]+@[^\s@]+\.[^\s@]+$/.test(c.brief.contact.email || '') ? c.brief.contact.email : 'your sender address (add a media contact email to change that)'}; log them on the Results tab, or set up automatic reply logging (see the README).`}${st.testInbox ? ' In test mode, a copy of every pitch also goes to your test inbox.' : ''}`)
       : h('p', { style: 'margin-top:12px' }, 'No email service is connected yet, so everything goes to the outbox. Add RELAY_EMAIL_PROVIDER and its key in your Render Environment tab.'),
     conn,
     st.email && st.email !== 'outbox' ? h('div', { class: 'row', style: 'margin-top:12px;gap:8px;flex-wrap:wrap' }, testTo,
@@ -966,12 +966,33 @@ function results(c) {
       h('button', { class: 'btn ghost', type: 'button', onclick: (e) => busy(e.currentTarget, 'Searching the news…', () => api(`campaigns/${c.id}/monitor`, { method: 'POST', body: {} })).then((r) => { toast(r.ok ? `Found ${r.found} mention(s), ${r.added} new` : `Monitoring unavailable: ${r.reason}`); route(); }) }, 'Check coverage now'),
       h('a', { class: 'btn ghost', href: `/api/campaigns/${c.id}/report.html`, target: '_blank', rel: 'noopener' }, 'Open report'),
       h('a', { class: 'btn ghost', href: `/api/campaigns/${c.id}/export.json`, download: `${c.id}.json` }, 'Export JSON')),
+    repliesInbox(c),
     h('iframe', { class: 'preview', title: 'Campaign report', src: `/api/campaigns/${c.id}/report.html`, style: 'height:1100px' }),
     h('div', { class: 'cols2' },
       h('section', { class: 'sec stack' }, h('h4', {}, 'Log a reply'), h('label', { class: 'f' }, 'Reporter', tsel), h('label', { class: 'f' }, 'Reply', ksel),
         h('div', {}, h('button', { class: 'btn ghost sm', type: 'button', onclick: (e) => busy(e.currentTarget, 'Saving…', () => api(`campaigns/${c.id}/replies`, { method: 'POST', body: { targetId: tsel.value, kind: ksel.value } })).then(() => { toast('Reply logged'); route(); }) }, 'Save reply'))),
       h('section', { class: 'sec stack' }, h('h4', {}, 'Add coverage'), h('label', { class: 'f' }, 'Link', url), h('label', { class: 'f' }, 'Headline', title), h('label', { class: 'f' }, 'Outlet', outlet),
         h('div', {}, h('button', { class: 'btn ghost sm', type: 'button', onclick: (e) => busy(e.currentTarget, 'Saving…', () => api(`campaigns/${c.id}/coverage`, { method: 'POST', body: { url: url.value, title: title.value, outlet: outlet.value } })).then(() => { toast('Coverage added'); route(); }) }, 'Add')))));
+}
+
+// Journalists' replies: logged automatically (Resend inbound) or by hand. Simulated replies are left out.
+const REPLY_LABEL = { interested: ['Interested', 'ok'], declined: ['Declined', ''], question: ['Question', 'warn'], not_my_beat: ['Not my beat', ''], opt_out: ['Opt-out', 'err'], auto_reply: ['Out of office', ''], other: ['Replied', ''] };
+function repliesInbox(c) {
+  const evs = c.events.filter((e) => (e.type === 'reply' || e.type === 'auto_reply') && !e.simulated).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  if (!evs.length) return null;
+  const who = (id) => c.targets.find((t) => t.id === id);
+  return h('section', { class: 'sec' }, h('h4', {}, `Replies — ${evs.filter((e) => e.type === 'reply').length}`, h('span', {}, 'newest first')),
+    h('ul', { class: 'list replies' }, ...evs.map((e) => {
+      const t = who(e.targetId);
+      const [label, kind] = REPLY_LABEL[e.type === 'auto_reply' ? 'auto_reply' : e.kind] || [e.kind, ''];
+      return h('li', {},
+        h('div', { class: 'spread', style: 'gap:10px' },
+          h('div', {}, h('strong', {}, t?.demo ? t.outlet : t?.name || 'Unknown'), h('span', { class: 'muted small' }, ` · ${t?.outlet || e.outlet || ''}`)),
+          h('div', { class: 'row', style: 'gap:6px' }, badge(label, kind), e.auto ? badge('Logged automatically') : e.message ? null : badge('Logged by you'), h('span', { class: 'small muted' }, fmt.ago(e.at)))),
+        e.note && e.note !== e.message?.text ? h('p', { class: 'small', style: 'margin:6px 0 0' }, e.note) : null,
+        e.message?.text ? h('details', { class: 'small' }, h('summary', { class: 'muted', style: 'cursor:pointer' }, e.message.subject || 'Their message'), h('pre', { class: 'msg' }, e.message.text)) : null,
+        e.auto && e.forwarded === false && e.forwardError ? h('div', { class: 'small i-err' }, `Not forwarded to your inbox: ${e.forwardError}`) : null);
+    })));
 }
 
 // ------------------------------------------------------------------ campaigns & contacts

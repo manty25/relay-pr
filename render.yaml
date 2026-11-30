@@ -33,3 +33,7 @@ services:
         sync: false
       - key: RELAY_TEST_INBOX   # optional: in test mode, also email every pitch to this address
         sync: false
+      - key: RELAY_REPLY_DOMAIN     # optional: e.g. replies.yourdomain.com, receiving enabled in Resend
+        sync: false
+      - key: RESEND_WEBHOOK_SECRET  # optional: signing secret (whsec_...) of the Resend webhook for email.received
+        sync: false

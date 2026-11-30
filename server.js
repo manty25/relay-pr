@@ -14,7 +14,8 @@ import { outboxFiles, emailProvider, sendTestEmail, checkEmailConnection } from 
 import { socialAdapters } from './src/distribute/social.js';
 import { newsroomRoot } from './src/distribute/newsroom.js';
 import { resolveLink, recordClick } from './src/distribute/tracking.js';
-import { llmAvailable, MODEL, translateCategory } from './src/generate/claude.js';
+import { llmAvailable, MODEL, translateCategory, classifyReply } from './src/generate/claude.js';
+import { verifyWebhook, handleInbound, inboundStatus, webhookSecret } from './src/distribute/inbound.js';
 import { runHarvest, harvestRunning, coverageReport, loadState as harvestState, addCategory, removeCategory, startHarvestScheduler, harvestEnabled, nextRunAt, harvestHour } from './src/engine/harvest.js';
 import { TOPICS } from './src/knowledge/topics.js';
 import { runResearch, researchState, researchEnabled } from './src/engine/campaign.js';
@@ -109,7 +110,7 @@ function status() {
   return {
     app: 'Relay', version: '1.0.0',
     writer: llmAvailable() ? { name: 'claude', model: MODEL } : { name: 'offline', model: null },
-    email: emailProvider(), testInbox: Boolean(process.env.RELAY_TEST_INBOX), social: socialAdapters(),
+    email: emailProvider(), testInbox: Boolean(process.env.RELAY_TEST_INBOX), replies: inboundStatus(), social: socialAdapters(),
     discovery: process.env.RELAY_OFFLINE === '1' ? 'offline' : 'gdelt + google news',
     contacts: loadContacts().length, suppression: loadSuppression().length,
     plan: currentPlan().id, research: researchEnabled() ? 'on' : 'off', directory: directoryStats(),
@@ -292,6 +293,17 @@ export function createServer() {
         return res.end();
       }
       if (parts[1] === 'newsroom') return serveFile(res, newsroomRoot(), parts.slice(2).join('/') || '');
+      // Resend inbound: public, but only signed requests are accepted.
+      if (url.pathname === '/webhooks/resend' && req.method === 'POST') {
+        const chunks = []; let size = 0;
+        for await (const ch of req) { size += ch.length; if (size > 1_000_000) return send(res, 413, { error: 'Too large' }); chunks.push(ch); }
+        const raw = Buffer.concat(chunks).toString('utf8');
+        if (!webhookSecret()) return send(res, 503, { error: 'RESEND_WEBHOOK_SECRET is not set' });
+        if (!verifyWebhook(raw, req.headers)) return send(res, 401, { error: 'Invalid signature' });
+        let event; try { event = JSON.parse(raw); } catch { return send(res, 400, { error: 'Invalid JSON' }); }
+        const r = await handleInbound(event, { loadCampaign, logReply, classify: llmAvailable() ? classifyReply : null });
+        return send(res, 200, r);
+      }
       if (url.pathname === '/healthz') { const mu = process.memoryUsage(); return send(res, 200, { ok: true, memoryMb: Math.round(mu.rss / 1e6), heapMb: Math.round(mu.heapUsed / 1e6) }); } // public, for the host's health checks
       if (!authorized(req)) { res.writeHead(401, { 'www-authenticate': 'Basic realm="Relay"' }); return res.end('Authentication required'); }
       if (parts[1] === 'api') return await api(req, res, parts, url);

@@ -349,3 +349,6 @@ input[type=search]::-webkit-search-cancel-button { appearance: none; }
 @media (max-width: 560px) { .basics .fields { grid-template-columns: minmax(0, 1fr); } }
 
 .arearow { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+
+.replies li { padding: 12px 0; }
+.msg { white-space: pre-wrap; font: inherit; margin: 8px 0 0; padding: 10px 12px; background: var(--paper2, rgba(0,0,0,.03)); border-left: 2px solid var(--rule2); max-height: 260px; overflow: auto; }
