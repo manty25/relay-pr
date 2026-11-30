@@ -54,9 +54,8 @@ somewhere else, e.g. `RELAY_DATA_DIR=~/relay-data relay serve`. To remove the co
 npm start            # http://localhost:8787
 ```
 
-Write the news in one sentence. Relay fills in the organisation and city from it, and you can complete the
-short sentence below the box ("It's from ___ in ___, announced ___, with ___ speaking, on a ___ budget") or leave
-it. Press **⌘↵** to build the campaign, or **⇧⌘↵** to run a full test in one go. On a campaign, **⌘↵** always does
+Write the news in one sentence. Under **The basics**, Relay suggests the organisation and city from it. You can
+also set the sector, announcement date, spokesperson and budget for paid distribution; all are optional. Press **⌘↵** to build the campaign, or **⇧⌘↵** to run a full test in one go. On a campaign, **⌘↵** always does
 the next step (approve and run the test, launch, view results).
 
 | Shortcut | Action |
@@ -201,9 +200,9 @@ verify. Live launch needs a successful test from the current sender address.
 
 ### The New Campaign page
 
-- **Sector (optional):** "It's ___ news from…". Leave it empty and Relay works it out; type one (any industry, even one
-  Relay has no words for) and it leads the search.
-- **Relay reads this as…:** a live line under the sentence shows the topic and sector Relay sees and the phrases it
+- **Sector (optional, in The basics):** leave it empty and Relay works it out (its guess shows in the box); type one
+  (any industry, even one Relay has no words for) and it leads the search.
+- **Relay reads this as…:** a live line under the news box shows the topic and sector Relay sees and the phrases it
   will search news for, so you can correct it before building.
 - **Website:** press **Read website** and Relay reads your home page plus your about, services and press pages
   (respecting robots.txt, at most 4 pages, cached a day, public sites only). With Claude it fills in, for you

@@ -95,19 +95,6 @@ function guessCity(news) {
   for (const m of news.matchAll(/\b(?:in|to) ((?:[A-Z][a-z]+)(?:[ -][A-Z][a-z]+)?)\b/g)) if (!skip.test(m[1].split(' ')[0])) return m[1];
   return '';
 }
-function parseWhen(s) {
-  const t = s.trim().toLowerCase();
-  if (!t || /next|slot|auto/.test(t)) return '';
-  const d = new Date();
-  if (t === 'today' || t === 'now') return d.toISOString().slice(0, 10);
-  if (t === 'tomorrow') return new Date(d.getTime() + 86400000).toISOString().slice(0, 10);
-  const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-  const wd = days.findIndex((x) => t.startsWith(x.slice(0, 3)));
-  if (wd >= 0 && /^[a-z]+$/.test(t)) { const n = (wd - d.getDay() + 7) % 7 || 7; return new Date(d.getTime() + n * 86400000).toISOString().slice(0, 10); }
-  const p = new Date(/\d{4}/.test(t) ? s : `${s} ${d.getFullYear()}`);
-  return isNaN(p) ? '' : new Date(p.getTime() - p.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-}
-
 const STEPS = ['Judge the story the way an editor would, and say how to make it stronger.', 'Pick the channels that fit this kind of story — and skip the ones that don’t.', 'Rank the reporters who covered the topic recently. One per outlet.', 'Write the release, pitches, posts and newsroom page — facts only.', 'Check all of it against 33 house standards.'];
 
 async function viewNew() {
@@ -117,34 +104,54 @@ async function viewNew() {
   const today = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date());
 
   const news = h('textarea', { id: 'news', rows: 3, 'aria-label': 'The news, in a sentence', placeholder: 'Acme Robotics launches Pathfinder, a warehouse robot that cuts picking time by 30%, available today for $2,400 a month.' });
-  const tok = (name, placeholder, label, size) => h('input', { class: 'tok', type: 'text', name, placeholder, 'aria-label': label, size, autocomplete: 'off' });
-  const org = tok('org', 'your organisation', 'Organisation', 16);
-  const city = tok('city', 'your city', 'City for the dateline', 10);
-  const when = tok('when', 'the next good slot', 'Announcement date', 14);
-  const spk = tok('spokesperson', 'a spokesperson', 'Spokesperson name', 12);
-  const sector = tok('sector', 'any sector', 'Sector or industry (optional)', 12);
+  // The basics: labelled fields, each with a one-line hint. Organisation and city are suggested from the sentence.
+  const inp = (name, attrs = {}) => h('input', { type: 'text', name, autocomplete: 'off', ...attrs });
+  const org = inp('org', { placeholder: 'Acme Robotics' });
+  const city = inp('city', { placeholder: 'Austin' });
+  const when = inp('when', { type: 'date', 'aria-describedby': 'when-hint' });
+  const spk = inp('spokesperson', { placeholder: 'Name of the person quoted' });
+  const sector = inp('sector', { placeholder: 'Relay works it out' });
   const reads = h('p', { class: 'reads', 'aria-live': 'polite' });
-  const budget = h('select', { class: 'tok', name: 'budget', 'aria-label': 'Budget' }, h('option', { value: 'free' }, 'free'), h('option', { value: 'lean', selected: true }, 'lean'), h('option', { value: 'full' }, 'full'));
+  const budget = h('select', { name: 'budget' },
+    h('option', { value: 'free' }, 'Free'),
+    h('option', { value: 'lean', selected: true }, 'Lean (recommended)'),
+    h('option', { value: 'full' }, 'Full'));
+  const hint = (text, id) => h('span', { class: 'hint', id }, text);
+  const orgHint = hint('Who is announcing this.');
+  const cityHint = hint('For the dateline: “AUSTIN, Texas —”.');
+  const field = (label, control, help) => h('label', { class: 'f' }, label, control, help);
+  const basics = h('fieldset', { class: 'basics' },
+    h('legend', { class: 'eyebrow' }, 'The basics', h('span', { class: 'muted' }, ' — all optional; Relay fills gaps and flags anything missing')),
+    h('div', { class: 'fields' },
+      field('Organisation', org, orgHint),
+      field('Sector', sector, hint('Steers which journalists Relay looks for. Leave empty to let Relay decide.')),
+      field('City', city, cityHint),
+      field('Announcement date', when, hint('Leave empty and Relay picks the next good slot (Tue–Thu morning).', 'when-hint')),
+      field('Spokesperson', spk, hint('Quoted in the release; Relay drafts the quote for approval.')),
+      field('Budget for paid distribution', budget, hint('Free: no paid wire services. Lean: a low-cost wire only if the story needs one. Full: a premium wire (e.g. PR Newswire) when it adds reach.'))));
   const touched = new Set();
   for (const t of [org, city]) t.addEventListener('input', () => touched.add(t));
+  const suggested = (el, help, base) => { const v = el.value.trim(); help.textContent = v && !touched.has(el) ? `${base} Suggested from your sentence.` : base; };
   news.addEventListener('input', () => {
     if (!touched.has(org)) org.value = guessOrg(news.value);
     if (!touched.has(city)) city.value = guessCity(news.value);
+    suggested(org, orgHint, 'Who is announcing this.');
+    suggested(city, cityHint, 'For the dateline: “AUSTIN, Texas —”.');
   });
   // Live read-back: how Relay classifies the story and what it will search for (offline, no credits).
   let previewTimer = null;
   const preview = () => {
     clearTimeout(previewTimer);
     previewTimer = setTimeout(async () => {
-      if (news.value.trim().length < 12) { reads.replaceChildren(); sector.placeholder = 'any sector'; return; }
+      if (news.value.trim().length < 12) { reads.replaceChildren(); sector.placeholder = 'Relay works it out'; return; }
       const r = await api('preview', { method: 'POST', body: { brief: readBrief() } }).catch(() => null);
       if (!r) return;
-      sector.placeholder = r.sector || 'any sector';
+      sector.placeholder = r.sector ? `Relay’s guess: ${r.sector}` : 'Relay works it out';
       reads.replaceChildren(...[
         h('span', { class: 'eyebrow' }, 'Relay reads this as'), ' ',
         h('strong', {}, `${r.topic.label}${r.sector ? ` · ${r.sector}` : ''}`), '. ',
         r.terms.length ? ['It will search recent news for ', ...r.terms.flatMap((t, i) => [i ? ', ' : '', h('em', {}, `“${t}”`)]), r.local ? ` near ${r.local}` : '', '. '] : '',
-        r.claude ? 'Claude will also name the trade press for this sector, and Relay checks each one has recent coverage before using it.' : 'Not the right sector? Type it in above.'].flat(3).filter((x) => x !== ''));
+        r.claude ? 'Claude will also name the trade press for this sector, and Relay checks each one has recent coverage before using it.' : 'Not the right sector? Type it in below.'].flat(3).filter((x) => x !== ''));
     }, 350);
   };
   news.addEventListener('input', preview);
@@ -199,7 +206,7 @@ async function viewNew() {
   function readBrief() {
     const d = Object.fromEntries(new FormData(form));
     return {
-      news: news.value, org: org.value, city: city.value, sector: sector.value, launchAt: parseWhen(when.value), budget: budget.value,
+      news: news.value, org: org.value, city: city.value, sector: sector.value, launchAt: when.value || '', budget: budget.value,
       spokesperson: { name: spk.value, title: d.spokespersonTitle }, contact: { name: d.contactName, email: d.contactEmail },
       regionName: d.regionName, region: d.region, website: site.value, productUrl: d.productUrl, facts: d.facts, quote: d.quote,
       about: d.about, audience: d.audience, publicCompany: Boolean(d.publicCompany), claimsSubstantiated: Boolean(d.claimsSubstantiated),
@@ -235,8 +242,8 @@ async function viewNew() {
       h('div', { class: 'eyebrow' }, `New campaign · ${today}`),
       h('h1', { class: 'hero' }, 'What’s the ', h('em', {}, 'story'), '?'),
       h('div', { class: 'newsbox' }, h('div', { class: 'bar eyebrow' }, h('span', {}, 'The news, in a sentence'), h('span', {}, kbd('⌘↵'), ' to build')), news),
-      h('p', { class: 'sentence' }, 'It’s ', sector, ' news from ', org, ' in ', city, ', announced ', when, ', with ', spk, ' speaking, on a ', budget, ' budget.'),
       reads,
+      basics,
       siteRow,
       form,
       h('div', { class: 'actions' }, buildBtn, testBtn, knowledge.sample ? h('button', { class: 'link', type: 'button', onclick: fillSample }, 'Use the sample brief') : null)),

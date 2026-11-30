@@ -339,3 +339,11 @@ input[type=search]::-webkit-search-cancel-button { appearance: none; }
 .covn { font-variant-numeric: tabular-nums; font-weight: 600; }
 .covbar { display: block; height: 4px; background: var(--rule); border-radius: 2px; overflow: hidden; max-width: 140px; }
 .covbar > span { display: block; height: 100%; background: var(--acc); }
+
+.basics { border: 0; padding: 0; margin: 26px 0 0; min-width: 0; }
+.basics legend { padding: 0; margin-bottom: 12px; }
+.basics .fields { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+.basics label.f { align-content: start; }
+.basics .hint { display: block; text-transform: none; letter-spacing: normal; font-size: 12.5px; line-height: 1.4; color: var(--mut); font-weight: 400; margin-top: 2px; }
+@media (max-width: 900px) { .basics .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .basics .fields { grid-template-columns: minmax(0, 1fr); } }
