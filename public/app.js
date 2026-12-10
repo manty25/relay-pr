@@ -1112,54 +1112,12 @@ let overlay = null;
 
 // A short spoken (or typed) intake interview. Speech-to-text and the spoken questions use the browser's own
 // speech services; the interviewer (Claude, or a fixed script without it) runs on the server.
-// The interviewer's voice: a natural ElevenLabs voice when the server has one; otherwise the best female voice
-// the browser offers (Microsoft "Natural" voices in Edge, Google US English in Chrome, Samantha/Ava on Apple).
-const FEMALE = /\b(aria|jenny|ava|emma|michelle|sonia|libby|natasha|clara|nancy|sara|jane|amber|ashley|cora|elizabeth|monica|samantha|allison|susan|zoe|serena|karen|moira|tessa|fiona|kate|victoria|joanna|salli|kimberly|kendra|ivy|ruth|olivia|amy|zira|hazel|linda|catherine|heera|female|woman)\b/i;
-const MALE = /\b(alex|fred|daniel|tom|aaron|arthur|guy|ryan|thomas|david|mark|christopher|eric|roger|andrew|brian|steffan|davis|tony|jason|male|rocko|eddy|reed|grandpa|ralph|bruce|junior|albert)\b/i;
-function rankBrowserVoices() {
-  const lang = (navigator.language || 'en-US').toLowerCase();
-  const base = lang.split('-')[0];
-  return (window.speechSynthesis?.getVoices() || [])
-    .filter((v) => v.lang && v.lang.toLowerCase().startsWith(base))
-    .map((v) => {
-      const n = v.name;
-      let s = 0;
-      if (MALE.test(n) && !/female/i.test(n)) s -= 100;
-      if (FEMALE.test(n)) s += 30;
-      if (/natural|neural|online/i.test(n)) s += 40;
-      if (/premium|enhanced/i.test(n)) s += 30;
-      if (/^Google US English$/i.test(n)) s += 75; // a female voice, despite the name
-      if (/^Google UK English Female$/i.test(n)) s += 30;
-      if (v.lang.toLowerCase() === lang) s += 5;
-      if (/novelty|bells|bubbles|cellos|whisper|zarvox|trinoids|boing|bad news|good news|organ|jester|superstar|wobble|albert/i.test(n)) s -= 200;
-      return { v, s };
-    })
-    .sort((a, b) => b.s - a.s);
-}
-let voicesReady = null;
-const loadVoices = () => (voicesReady ||= new Promise((resolve) => {
-  if (!('speechSynthesis' in window)) return resolve([]);
-  const done = () => resolve(window.speechSynthesis.getVoices());
-  if (window.speechSynthesis.getVoices().length) return done();
-  window.speechSynthesis.addEventListener('voiceschanged', done, { once: true });
-  setTimeout(done, 1500);
-}));
-
+// The interviewer has one voice: Bella from ElevenLabs (server). Without it, questions are shown as text only.
 function openInterview(onFill) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const natural = state.status?.voice?.provider === 'elevenlabs';
-  const tts = natural || 'speechSynthesis' in window;
+  const tts = natural;
   let audio = null;
-  let voiceName = ''; try { voiceName = localStorage.getItem('relay.voice.name') || ''; } catch { /* private mode */ }
-  const voiceSel = h('select', { class: 'mini', 'aria-label': 'Interviewer voice', hidden: true, onchange: (e) => { voiceName = e.target.value; try { localStorage.setItem('relay.voice.name', voiceName); } catch { /* ignore */ } speak('Hello — this is how I sound.'); } });
-  loadVoices().then(() => {
-    if (natural) return;
-    const ranked = rankBrowserVoices().filter((x) => x.s > -100).slice(0, 8);
-    if (!ranked.length) return;
-    if (!ranked.some((x) => x.v.name === voiceName)) voiceName = ranked[0].v.name;
-    voiceSel.replaceChildren(...ranked.map((x) => h('option', { value: x.v.name, selected: x.v.name === voiceName }, x.v.name.replace(/^Microsoft\s+/, '').replace(/\s+-\s+.*$/, ''))));
-    voiceSel.hidden = ranked.length < 2;
-  });
   let muted = false; try { muted = localStorage.getItem('relay.voice.muted') === '1'; } catch { /* private mode */ }
   const st = { messages: [], brief: {}, checklist: [], done: false, busy: false, rec: null, closed: false, finalText: '', silence: null };
   const log = h('div', { class: 'ivlog', 'aria-live': 'polite' });
@@ -1172,22 +1130,11 @@ function openInterview(onFill) {
   const fillBtn = h('button', { class: 'btn pri', type: 'button', disabled: true, onclick: () => { const b = st.brief; closeOverlay(); onFill(b); } }, 'Fill in the form');
   const say = (role, text) => { log.append(h('div', { class: `ivmsg ${role}` }, text)); log.scrollTop = log.scrollHeight; };
   const drawChecks = () => checks.replaceChildren(...st.checklist.map((c) => h('li', { class: c.value ? 'got' : '' }, h('span', { class: 'ivtick', 'aria-hidden': 'true' }, c.value ? '✓' : '○'), h('span', {}, h('strong', {}, c.label), c.value ? h('span', { class: 'muted' }, ` — ${c.value.length > 90 ? `${c.value.slice(0, 90)}…` : c.value}`) : ''))));
-  const stopSpeaking = () => { try { audio?.pause(); } catch { /* ignore */ } audio = null; try { window.speechSynthesis?.cancel(); } catch { /* ignore */ } };
-  const browserSpeak = (text, resolve) => {
-    if (!('speechSynthesis' in window)) return resolve();
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    const v = speechSynthesis.getVoices().find((x) => x.name === voiceName) || rankBrowserVoices()[0]?.v;
-    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = navigator.language || 'en-US';
-    u.rate = 0.98; u.pitch = 1;
-    u.onend = resolve; u.onerror = resolve;
-    speechSynthesis.speak(u);
-  };
+  const stopSpeaking = () => { try { audio?.pause(); } catch { /* ignore */ } audio = null; };
+  // Bella (ElevenLabs) reads each question; if that fails, the question simply stays on screen.
   const speak = (text) => new Promise((resolve) => {
-    if (muted || !tts || st.closed) return resolve();
+    if (muted || !natural || st.closed) return resolve();
     stopSpeaking();
-    if (!natural) return loadVoices().then(() => browserSpeak(text, resolve));
-    // Natural voice from the server; the browser voice is the fallback if it fails.
     fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })
       .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
       .then((blob) => {
@@ -1196,9 +1143,9 @@ function openInterview(onFill) {
         audio = new Audio(url);
         const end = () => { URL.revokeObjectURL(url); audio = null; resolve(); };
         audio.onended = end; audio.onerror = end;
-        audio.play().catch(() => { URL.revokeObjectURL(url); browserSpeak(text, resolve); });
+        audio.play().catch(end);
       })
-      .catch(() => loadVoices().then(() => browserSpeak(text, resolve)));
+      .catch(() => resolve());
   });
   async function turn(answer) {
     if (st.busy || st.closed) return;
@@ -1250,7 +1197,7 @@ function openInterview(onFill) {
 
   const sheet = h('div', { class: 'sheet ivsheet', role: 'dialog', 'aria-label': 'Talk it through' },
     h('div', { class: 'ivhead' }, h('div', {}, h('div', { class: 'eyebrow' }, 'Talk it through'), h('div', { class: 'small muted' }, SR ? 'Answer out loud, or type. You can stop any time and fill in the rest by hand.' : 'Voice input isn’t available in this browser (try Chrome, Edge or Safari) — type your answers instead.')),
-      h('div', { class: 'row', style: 'gap:12px' }, natural ? null : voiceSel, tts ? muteBtn : null, h('button', { class: 'drawer-x', type: 'button', 'aria-label': 'Close', onclick: closeOverlay, style: 'position:static' }, '×'))),
+      h('div', { class: 'row', style: 'gap:12px' }, tts ? muteBtn : null, h('button', { class: 'drawer-x', type: 'button', 'aria-label': 'Close', onclick: closeOverlay, style: 'position:static' }, '×'))),
     h('div', { class: 'ivbody' },
       h('div', { class: 'ivconvo' }, log, caption,
         h('div', { class: 'ivinput' }, mic, h('div', { style: 'flex:1;min-width:0' }, typed))),

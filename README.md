@@ -237,14 +237,11 @@ an answer is vague, takes details only from what you said, and stops when it has
 Voice uses the browser's own speech services: speech-to-text works in Chrome, Edge and Safari, and Firefox falls
 back to typing. In Chrome the audio is processed by Google's speech service. Only the text reaches Relay.
 
-**The interviewer's voice** is a pleasant, professional female voice:
-- **With `ELEVENLABS_API_KEY`** set on the server, Relay uses ElevenLabs. It picks a warm, professional female
-  conversational voice from your account by its labels, or uses `RELAY_TTS_VOICE_ID` if you set one. The model is
-  `eleven_flash_v2_5` for low delay, and you can change it with `RELAY_TTS_MODEL`. Each spoken line is
-  generated once and cached.
-- **Without it**, Relay picks the best female voice the browser has: Microsoft's Natural voices in Edge, Google's
-  US English voice in Chrome, and Ava, Allison or Samantha on Apple devices. You can change it from the
-  interview's voice menu.
+**The interviewer's voice** is Bella from ElevenLabs: warm, bright and professional, with an American accent. It
+needs `ELEVENLABS_API_KEY` on the server. There is no voice menu and no browser voice: without ElevenLabs the
+questions appear as text only. Each spoken line is generated once and cached. The model is `eleven_flash_v2_5`
+for low delay, and you can change it with `RELAY_TTS_MODEL`. Operators can pin a different voice with
+`RELAY_TTS_VOICE_ID`.
 
 ### The New Campaign page
 
