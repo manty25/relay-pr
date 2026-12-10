@@ -29,7 +29,7 @@ import { runResearch, researchState, researchEnabled, runTailoring, tailoringSta
 import { searchDirectory, directoryStats, forgetJournalist, directoryCsv, flushDirectory } from './src/engine/directory.js';
 import { currentPlan, PLANS, upgradeUrl } from './src/plans.js';
 import { apolloEnabled, apolloCap } from './src/engine/apollo.js';
-import { listPeople, allTags, peopleStats, tagPeople, removePerson, personById, personKeyOf, fitFor, colleaguesOf, editContact } from './src/engine/people.js';
+import { listPeople, allTags, peopleStats, tagPeople, removePerson, personById, personKeyOf, fitFor, colleaguesOf, editContact, forViewer } from './src/engine/people.js';
 import { findReportersAt, startInboxUpgrade, inboxJobStatus } from './src/engine/staff.js';
 import { greeting as greetingFor } from './src/engine/inbox.js';
 import { brandName, brandText, brandSource, setBrandName, DEFAULT_BRAND, B } from './src/brand.js';
@@ -218,10 +218,11 @@ async function journalistCard(id, url) {
     p ? withinMs(ensureRecentArticles(p, { force: refresh }), 15000) : null,
   ]);
   if (p) p = personById(id); // re-read with fresh articles
+  const shown = p ? forViewer(p) : null; // a researched address shows once they're on one of your campaigns
   const raw = p?.raw || {};
   const deskArticles = !p ? (camp?.discovery?.sample || []).filter((a) => (a.domain || '').endsWith(domain)).map((a) => ({ title: a.title, url: a.url, date: a.date, topical: true })) : [];
   return {
-    person: p ? { id: p.id, kind: p.kind, name: p.name, desk: p.desk || '', greeting: greetingFor(p), unnamed: Boolean(p.unnamed), nameGuessed: Boolean(p.nameGuessed), givenName: p.givenName ?? null, outlet: p.outlet, domain: p.domain, email: p.email, emailSource: p.emailSource, provider: p.provider, verifiedAt: p.verifiedAt, sources: p.sources, tags: p.tags, beats: p.beats, title: raw.title || '', profileUrl: raw.profileUrl || '', social: raw.social || {}, recentVia: raw.recentVia || (raw.articles?.length ? 'research' : ''), recentAt: raw.recentAt || '' }
+    person: p ? { id: p.id, kind: p.kind, name: p.name, desk: p.desk || '', greeting: greetingFor(p), unnamed: Boolean(p.unnamed), nameGuessed: Boolean(p.nameGuessed), givenName: p.givenName ?? null, outlet: p.outlet, domain: p.domain, email: shown.email, emailSource: shown.emailSource, addressHidden: Boolean(shown.addressHidden), emailDomain: shown.emailDomain || '', provider: p.provider, verifiedAt: p.verifiedAt, sources: p.sources, tags: p.tags, beats: p.beats, title: raw.title || '', profileUrl: raw.profileUrl || '', social: raw.social || {}, recentVia: raw.recentVia || (raw.articles?.length ? 'research' : ''), recentAt: raw.recentAt || '' }
       : { id, kind: 'desk', name: target.name, outlet: target.outlet, domain, email: target.email, sources: [target.demo ? 'demo' : target.source], tags: [], beats: target.beats || [], recentVia: deskArticles.length ? 'news-search' : '' },
     outlet: outlet || outletProfile(domain, outletName),
     articles: p ? articlesFor(raw, terms) : deskArticles,
@@ -407,6 +408,8 @@ async function api(req, res, parts, url) {
     if (m === 'GET' && b && c2 === 'card') return send(res, 200, await journalistCard(decodeURIComponent(b), url));
   }
 
+  // The raw directory lists every address: administrator only (users browse it through Journalists).
+  if (a === 'directory' && auth.authRequired() && !req.operator && !auth.isAdmin(req.user)) return send(res, 403, { error: 'Only the administrator can see this.' });
   if (a === 'directory') {
     const plan = currentPlan();
     if (m === 'GET' && b === 'stats') return send(res, 200, directoryStats());

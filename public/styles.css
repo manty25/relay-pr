@@ -637,3 +637,7 @@ body:has(.has-mbar) .starterwrap { bottom: 86px; }
 @media (max-width: 960px) and (min-width: 761px) { .navr .mode { display: none; } }
 /* The full checklist is on the Campaigns page: no need for the corner launcher there */
 body:has(.startercard) .starterwrap { display: none; }
+/* Researched addresses before the journalist is picked for a campaign */
+.hiddenaddr { display: inline-flex; align-items: center; gap: 6px; color: var(--ink2); cursor: help; }
+.hiddenaddr .lock { width: 9px; height: 7px; border-radius: 1.5px; background: currentColor; position: relative; margin-top: 4px; opacity: .8; }
+.hiddenaddr .lock::before { content: ""; position: absolute; left: 1.5px; top: -5px; width: 6px; height: 6px; border: 1.5px solid currentColor; border-bottom: 0; border-radius: 4px 4px 0 0; box-sizing: border-box; }

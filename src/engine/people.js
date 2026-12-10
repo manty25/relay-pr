@@ -6,7 +6,7 @@
 import { loadContacts, saveContacts, loadSuppression, isSuppressed } from './contacts.js';
 import { isVerified, loadState as loadHarvest } from './harvest.js';
 import { allPrefs } from './jprefs.js';
-import { currentUser, userFile, readJson, writeJson } from '../store.js';
+import { currentUser, userFile, readJson, writeJson, listCampaigns, loadCampaign } from '../store.js';
 let mxCache = null, mxAt = 0;
 const harvestMx = () => { if (!mxCache || Date.now() - mxAt > 60000) { mxCache = loadHarvest().mx || {}; mxAt = Date.now(); } return mxCache; };
 import { loadJournalists, saveJournalists, usableEmail, isStale, forgetJournalist } from './directory.js';
@@ -41,6 +41,28 @@ function fromJournalist(j, supp) {
     zone: j.zone || '', country: j.country || '', coverage: j.coverage || {},
     verifiedIn: Object.keys(j.coverage || {}).filter((cat) => isVerified(j, cat, j.zone, { supp, mx: harvestMx() })),
   };
+}
+
+// Researched journalists' addresses are Relay's: you see one once that journalist is on one of your campaigns
+// (Relay picked them, or you added them; removing them later doesn't take it back). Your own list is always yours.
+let revealCache = { key: null, set: new Set() };
+export function revealedEmails() {
+  const camps = listCampaigns();
+  const key = `${currentUser() || ''}|${camps.map((c) => `${c.id}:${c.updatedAt || c.createdAt}`).join(',')}`;
+  if (revealCache.key === key) return revealCache.set;
+  const set = new Set();
+  for (const s of camps) {
+    const c = loadCampaign(s.id);
+    for (const t of [...(c?.targets || []), ...(c?.removedTargets || [])]) if (t.email && !t.demo) set.add(String(t.email).toLowerCase());
+  }
+  revealCache = { key, set };
+  return set;
+}
+export const addressVisible = (p, revealed = revealedEmails()) => !p.email || p.kind !== 'journalist' || revealed.has(String(p.email).toLowerCase());
+// What the browser gets: the address, or that there is one (and its domain) until you pick them.
+export function forViewer(p, revealed = revealedEmails()) {
+  if (addressVisible(p, revealed)) return p;
+  return { ...p, email: '', emailSource: '', addressHidden: true, emailDomain: String(p.email).split('@')[1] || '' };
 }
 
 // With accounts, researched journalists are shared, so your tags on them and the ones you hide are kept in your
@@ -118,6 +140,7 @@ export function fitFor(p, c) {
 export function listPeople({ zone = '', verifiedIn = '', q = '', source = '', tag = '', topic = '', cover = '', show = 'active', researchLimit = Infinity, campaign = null } = {}) {
   cover ||= topic;
   const s = q.trim().toLowerCase();
+  const revealed = revealedEmails();
   let base = allPeople();
   if (show === 'dnc') base = base.filter((p) => p.doNotContact);
   else if (show !== 'all') base = base.filter((p) => !p.doNotContact);
@@ -127,7 +150,7 @@ export function listPeople({ zone = '', verifiedIn = '', q = '', source = '', ta
   if (s) {
     // Meaning-based: "France" = "French" = .fr domains; "AI" = "artificial intelligence"; plurals and accents ignored.
     const needs = parseQuery(s);
-    base = base.filter((p) => matchesQuery(needs, [p.name, p.desk ? `${p.desk} shared inbox` : '', p.outlet, p.email, p.domain, p.siteDomain, p.tags.join(' '), p.beats.join(' '), p.topics.join(' '), p.outletLine, p.latestArticle?.title, ...(p.raw?.recent || p.raw?.recentArticles || []).map((a) => a.title)].join(' '), [p.email, p.domain, p.siteDomain]));
+    base = base.filter((p) => matchesQuery(needs, [p.name, p.desk ? `${p.desk} shared inbox` : '', p.outlet, addressVisible(p, revealed) ? p.email : '', p.domain, p.siteDomain, p.tags.join(' '), p.beats.join(' '), p.topics.join(' '), p.outletLine, p.latestArticle?.title, ...(p.raw?.recent || p.raw?.recentArticles || []).map((a) => a.title)].join(' '), [addressVisible(p, revealed) ? p.email : '', p.domain, p.siteDomain]));
   }
   const covers = (p) => [...new Set([...p.topics, ...p.beats])];
   const hasTag = (p) => !tag || p.tags.includes(tag);
@@ -148,7 +171,7 @@ export function listPeople({ zone = '', verifiedIn = '', q = '', source = '', ta
   // Plan gating applies to researched people only; your own list is always fully visible.
   let seenResearch = 0, hidden = 0;
   rows = rows.filter((p) => { if (p.kind !== 'journalist') return true; if (seenResearch++ < researchLimit) return true; hidden++; return false; });
-  return { total: rows.length + hidden, hidden, facets, rows: rows.map(({ raw, ...p }) => p) };
+  return { total: rows.length + hidden, hidden, facets, rows: rows.map(({ raw, ...p }) => forViewer(p, revealed)) };
 }
 
 export function allTags() {
