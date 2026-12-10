@@ -285,7 +285,7 @@ const rjob = { running: false, done: 0, total: 0, current: '', found: 0, started
 export const topResearchStatus = () => ({ ...rjob, log: rjob.log.slice(-60) });
 
 // Reads the top outlets' recent sector coverage and adds the reporters behind it (with the article as evidence).
-export async function researchTopOutlets({ max = Number(process.env.RELAY_TOPOUTLETS_DAILY || 40), minutes = 30, fetchImpl, delayMs } = {}) {
+export async function researchTopOutlets({ max = Number(process.env.RELAY_TOPOUTLETS_DAILY || 150), minutes = 30, fetchImpl, delayMs } = {}) {
   if (rjob.running) return topResearchStatus();
   const deadline = Date.now() + minutes * 60000;
   const queue = researchQueue({ max });
