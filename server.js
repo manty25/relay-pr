@@ -37,7 +37,7 @@ import { BOOT_ID, redirectFor, startCanonicalChecks } from './src/canonical.js';
 import { onboardingState, updateOnboarding } from './src/engine/onboarding.js';
 import { formatsOverview, runFormatDiscovery, formatJobStatus } from './src/engine/formats.js';
 import { runVerification, verificationSummary, verifierCredits, verifierEnabled, verifyJobStatus } from './src/engine/verify.js';
-import { runMediaMap, mediaMapJobStatus, mediaMapOverview, decideOutlet, topOutlets, researchTopOutlets, topResearchStatus, loadMediaMap } from './src/engine/mediamap.js';
+import { runMediaMap, resumeMediaMap, mediaMapJobStatus, mediaMapOverview, decideOutlet, topOutlets, researchTopOutlets, topResearchStatus, loadMediaMap } from './src/engine/mediamap.js';
 import { sendingState, addDomain, checkDomain, removeDomain, senderFor, pitchDomain, ownerContext } from './src/distribute/sending.js';
 import { addInquiry, listInquiries, setInquiryStatus, inquiryText, TOPICS as INQUIRY_TOPICS } from './src/engine/inquiries.js';
 import { rolesAllowed, previewBrief, websiteSuggestions } from './src/engine/campaign.js';
@@ -351,7 +351,7 @@ async function api(req, res, parts, url) {
     if (c2 === 'run') {
       const ids = Array.isArray(body.ids) && body.ids.length ? body.ids.map(String) : null;
       if (!mediaMapJobStatus().running) {
-        runMediaMap({ ids: ids || harvestCategories().map((c) => c.id), propose: llmAvailable() ? proposeSectorOutlets : null, review: llmAvailable() ? reviewSectorOutlets : null })
+        runMediaMap({ ids: ids || harvestCategories().map((c) => c.id), propose: llmAvailable() ? proposeSectorOutlets : null, review: llmAvailable() ? reviewSectorOutlets : null, research: body.research !== false })
           .then(() => (body.research === false ? null : researchTopOutlets({ minutes: 60 }))).catch((e) => console.error('media map', e.message));
       }
       return send(res, 202, { map: mediaMapJobStatus(), research: topResearchStatus() });
@@ -730,6 +730,8 @@ export function start({ port = PORT, host = HOST } = {}) {
   startRadarScheduler();
   const tick = startHarvestScheduler({ translate: llmAvailable() ? translateCategory : null, propose: llmAvailable() ? proposeSectorOutlets : null, review: llmAvailable() ? reviewSectorOutlets : null });
   if (tick) { tick.unref?.(); console.log(`Daily journalist research: on, ${String(harvestHour()).padStart(2, '0')}:00 UTC`); }
+  // A sector mapping run cut short by a restart carries on a couple of minutes after start.
+  if (process.env.RELAY_OFFLINE !== '1') setTimeout(() => resumeMediaMap({ propose: llmAvailable() ? proposeSectorOutlets : null, review: llmAvailable() ? reviewSectorOutlets : null }).catch((e) => console.error('media map resume', e.message)), 2 * 60000).unref();
   return server;
 }
 

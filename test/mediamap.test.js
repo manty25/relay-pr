@@ -151,3 +151,33 @@ test('research at top outlets adds reporters on the sector, with evidence, and t
   assert.ok(row.us.confirmed >= 3 && row.us.staffed >= 1);
   assert.equal(M.topOutlets('finance', 'us').outlets.find((o) => o.domain === 'paymentsweekly.com').onSector, 3);
 });
+
+test('minor titles stay off the user list; Claude’s notes are taken out of outlet names', async () => {
+  assert.equal(M.outletStatus({ articles: 5, importance: 2 }), 'proposed', 'a minor title only coverage found is not shown');
+  assert.equal(M.outletStatus({ articles: 5, importance: 3 }), 'confirmed');
+  assert.equal(M.outletStatus({ articles: 1, claudeRank: 4 }), 'confirmed', 'one story is enough for an outlet Claude named');
+  assert.equal(M.outletStatus({ articles: 5 }), 'confirmed', 'offline maps have no importance rating');
+  assert.equal(M.outletStatus({ articles: 0, importance: 2, decision: 'confirmed' }), 'confirmed', 'the administrator decides');
+  const rate = { 'bigfinancenews.com': 2, 'vendorblog.com': 1 };
+  const minor = async ({ candidates }) => candidates.map((c) => ({ domain: c.domain, keep: c.domain in rate, name: c.name, type: 'business', country: 'United States', importance: rate[c.domain] || 3, why: 'Covers payments' }));
+  const noted = async (a) => (await propose(a)).map((o) => (o.domain.includes('ledgerdaily') ? { ...o, name: 'Fintech’s peer: Ledger Daily' } : o));
+  const out = await M.mapSector(cat, 'us', { propose: noted, review: minor, fetchImpl: fakeFetch, pause: 0 });
+  const by = Object.fromEntries(out.map((o) => [o.domain, o]));
+  assert.equal(by['bigfinancenews.com'].status, 'proposed', 'importance 2: the administrator can still show it');
+  assert.ok(!by['vendorblog.com'], 'importance 1: dropped');
+  assert.equal(by['ledgerdaily.com'].name, 'Ledger Daily');
+});
+
+test('a mapping run cut short by a restart carries on, at most twice', async () => {
+  const { writeJson, globalFile } = await import('../src/store.js');
+  const m = M.loadMediaMap();
+  const before = m.sectors.finance.updatedAt;
+  writeJson(globalFile('directory/mediamap.json'), { ...m, pending: { ids: ['finance'], startedAt: new Date().toISOString(), resumes: 0, research: false } });
+  await M.resumeMediaMap({ propose, review, fetchImpl: fakeFetch, pause: 0 });
+  const after = M.loadMediaMap();
+  assert.ok(after.sectors.finance.updatedAt > before, 'the sector left over was mapped');
+  assert.equal(after.pending, undefined, 'nothing left to do');
+  writeJson(globalFile('directory/mediamap.json'), { ...after, pending: { ids: ['finance'], startedAt: new Date().toISOString(), resumes: 2 } });
+  assert.equal(await M.resumeMediaMap({ propose, review, fetchImpl: fakeFetch, pause: 0 }), null, 'a run that keeps failing is dropped');
+  assert.equal(M.loadMediaMap().pending, undefined);
+});

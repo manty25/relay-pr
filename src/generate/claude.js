@@ -452,7 +452,7 @@ const SECTOR_OUTLETS_SYSTEM = `You are a senior media researcher at a PR agency.
 Include: national newspapers and business titles whose coverage of this sector is significant (use the paper's own domain), the sector's trade press, specialist sites, influential newsletters, and broadcasters with a dedicated beat.
 Exclude: press-release wires and distribution services, aggregators, company blogs, vendor content hubs, social networks, academic journals.
 For Europe: only outlets based in EU member states, or pan-European outlets published from one. No UK, Swiss or Norwegian outlets. Spread across the larger markets (Germany, France, Spain, Italy, Netherlands, Poland, the Nordics, Belgium, Ireland, Austria) and include the leading pan-European titles.
-Give each outlet's main website domain exactly (e.g. handelsblatt.com), its type, its country (English name, e.g. "Germany", "United States"), and why it matters in a short phrase (under 15 words).
+Give each outlet's main website domain exactly (e.g. handelsblatt.com), its name as the publication itself writes it (the name only, no notes), its type, its country (English name, e.g. "Germany", "United States"), and why it matters in a short phrase (under 15 words).
 Only list outlets you are confident exist and cover this sector. Up to 30.`;
 
 export async function proposeSectorOutlets({ label, phrases = [], zone }) {

@@ -4,7 +4,8 @@
 //   1. Claude proposes the outlets that matter most for the sector and region.
 //   2. Live news coverage (Google News, US and EU editions, sector phrases in local languages) shows which outlets
 //      actually published on the sector in the last year. Outlets that show up often are added even if unnamed.
-// An outlet is confirmed (shown to users) only with recent on-sector articles; the evidence is kept.
+// An outlet is confirmed (shown to users) only with recent on-sector articles, and an outlet only the coverage search
+// found also needs Claude to rate it an important title for the sector; the evidence is kept.
 // Ranked by evidence, Claude's order and Relay's catalogue tier. The administrator can hide, confirm or add outlets.
 // A few sectors are refreshed each day, so every sector is renewed about weekly. directory/mediamap.json.
 import { globalFile, writeJson } from '../store.js';
@@ -14,9 +15,9 @@ import { findOutlet } from './targeting.js';
 import { categories, loadState as loadHarvest, zoneOf, EU_COUNTRIES } from './harvest.js';
 import { loadJournalists, saveJournalists, usableEmail, mergeResearch, journalistId } from './directory.js';
 import { loadSuppression } from './contacts.js';
-import { loadMediaMap, topOutletIndex } from './topindex.js';
+import { loadMediaMap, topOutletIndex, outletStatus } from './topindex.js';
 
-export { loadMediaMap, topOutletIndex };
+export { loadMediaMap, topOutletIndex, outletStatus };
 
 const FILE = () => globalFile('directory/mediamap.json');
 const saveMediaMap = (m) => writeJson(FILE(), m);
@@ -116,7 +117,7 @@ export async function mapSector(cat, zone, { propose, review, fetchImpl, pause =
   // Rank: coverage (log scale, up to 40), Claude's order or importance rating (up to 35), catalogue tier (up to 10).
   const tierBonus = { 1: 10, 2: 6, 3: 3 };
   const ranked = [...cands.values()].filter((c) => {
-    if (c.reviewed && !c.keep) return false;
+    if (c.reviewed && (!c.keep || c.importance < 2)) return false; // rejected, or a minor title for this sector
     if (!c.claudeRank && reviewWorked && !c.reviewed) return false; // too little coverage to be reviewed
     if (!c.claudeRank && !c.reviewed && (c.articles < 3 || !strongRegion(c, zone))) return false;
     const z = zoneFor(c, editions);
@@ -125,12 +126,15 @@ export async function mapSector(cat, zone, { propose, review, fetchImpl, pause =
     const seed = findOutlet(c.domain);
     const judged = c.claudeRank ? (1 - (c.claudeRank - 1) / 30) * 35 : c.importance ? c.importance * 7 : 0;
     const score = Math.round(Math.min(40, 12 * Math.log2(1 + c.articles)) + judged + (tierBonus[seed?.tier] || 0));
-    const confirmed = c.articles >= 2 || (c.articles >= 1 && c.claudeRank);
-    return { domain: c.domain, name: c.name || seed?.name || c.domain, type: c.type || seed?.type || '', country: c.country || (zone === 'us' ? 'United States' : countryOf(c.domain)), why: c.why,
-      claudeRank: c.claudeRank, importance: c.importance || 0, articles: c.articles, sample: c.sample, score, status: confirmed ? 'confirmed' : 'proposed', source: [c.claudeRank ? 'claude' : '', c.articles ? 'news' : '', c.reviewed ? 'reviewed' : ''].filter(Boolean) };
+    const o = { domain: c.domain, name: cleanName(c.name) || seed?.name || c.domain, type: c.type || seed?.type || '', country: c.country || (zone === 'us' ? 'United States' : countryOf(c.domain)), why: c.why,
+      claudeRank: c.claudeRank, importance: c.importance || 0, articles: c.articles, sample: c.sample, score };
+    return { ...o, status: outletStatus(o), source: [c.claudeRank ? 'claude' : '', c.articles ? 'news' : '', c.reviewed ? 'reviewed' : ''].filter(Boolean) };
   }).sort((a, b) => (b.status === 'confirmed') - (a.status === 'confirmed') || b.score - a.score);
   return ranked.slice(0, KEEP[zone]);
 }
+
+// A publication's own name: drops a note Claude sometimes puts before it ("X's peer: MassDevice" → "MassDevice").
+const cleanName = (n = '') => String(n).replace(/^[^:]{2,40}:\s+(?=\S)/, (pre) => (/['’]s\b|\bpeer|\bsee\b|\bnow\b|\bformerly\b/i.test(pre) ? '' : pre)).trim();
 
 // Without Claude's review, a news-only outlet needs a clear region signal: a country domain or Relay's catalogue.
 function strongRegion(c, zone) {
@@ -152,12 +156,15 @@ const job = { running: false, done: 0, total: 0, current: '', startedAt: '', fin
 export const mediaMapJobStatus = () => ({ ...job });
 
 // Refreshes the sectors whose map is oldest (or the given ones). `propose` is Claude's proposer (optional).
-export async function runMediaMap({ ids = null, maxSectors = Number(process.env.RELAY_MEDIAMAP_DAILY || 5), propose, review, fetchImpl, pause } = {}) {
+export async function runMediaMap({ ids = null, maxSectors = Number(process.env.RELAY_MEDIAMAP_DAILY || 5), propose, review, fetchImpl, pause, research = true, resumes = 0 } = {}) {
   if (job.running) return mediaMapJobStatus();
   const m = loadMediaMap();
   const cats = categories();
   const todo = (ids ? cats.filter((c) => ids.includes(c.id)) : [...cats].sort((a, b) => String(m.sectors[a.id]?.updatedAt || '').localeCompare(String(m.sectors[b.id]?.updatedAt || '')))).slice(0, ids ? Infinity : maxSectors);
   Object.assign(job, { running: true, done: 0, total: todo.length, current: '', startedAt: new Date().toISOString(), finishedAt: '' });
+  // What is left is written down, so a run cut short by a restart carries on (resumeMediaMap).
+  m.pending = { ids: todo.map((c) => c.id), startedAt: m.pending?.startedAt || job.startedAt, resumes: resumes || 0, research: research !== false };
+  saveMediaMap(m);
   try {
     for (const cat of todo) {
       job.current = cat.label;
@@ -170,14 +177,29 @@ export async function runMediaMap({ ids = null, maxSectors = Number(process.env.
       }
       rec.updatedAt = new Date().toISOString();
       m.sectors[cat.id] = rec;
+      if (m.pending) m.pending.ids = m.pending.ids.filter((id) => id !== cat.id);
       saveMediaMap(m);
       job.done++;
     }
+    delete m.pending;
   } finally {
     m.runs = [{ startedAt: job.startedAt, finishedAt: new Date().toISOString(), sectors: job.done }, ...(m.runs || [])].slice(0, 20);
     saveMediaMap(m);
     Object.assign(job, { running: false, finishedAt: new Date().toISOString(), current: '' });
   }
+  return mediaMapJobStatus();
+}
+
+// After a restart: finish a mapping run that was cut short (at most twice, within a day of its start), then the
+// research at top outlets that follows it.
+export async function resumeMediaMap({ propose, review, fetchImpl, pause } = {}) {
+  const m = loadMediaMap();
+  const p = m.pending;
+  if (!p || job.running) return null;
+  if (!p.ids?.length || (p.resumes || 0) >= 2 || Date.now() - new Date(p.startedAt).getTime() > 24 * 3600000) { delete m.pending; saveMediaMap(m); return null; }
+  console.log(`Top outlets: resuming the mapping run from ${p.startedAt} (${p.ids.length} sector${p.ids.length === 1 ? '' : 's'} left).`);
+  await runMediaMap({ ids: p.ids, propose, review, fetchImpl, pause, research: p.research, resumes: (p.resumes || 0) + 1 });
+  if (p.research) await researchTopOutlets({ minutes: 60, fetchImpl });
   return mediaMapJobStatus();
 }
 
@@ -190,7 +212,7 @@ export function decideOutlet(sectorId, zone, { domain, decision, name = '', type
   const z = (rec[zone] ||= { outlets: [], updatedAt: '' });
   let o = z.outlets.find((x) => x.domain === d);
   if (!o) { if (decision !== 'added') throw Object.assign(new Error('That outlet isn’t on this list.'), { status: 404 }); o = { domain: d, name: name || findOutlet(d)?.name || d, type, country: '', why: 'Added by the administrator', claudeRank: 0, articles: 0, sample: [], score: 0, source: ['admin'] }; z.outlets.push(o); }
-  if (decision === 'reset') { delete o.decision; o.status = o.articles >= 2 || (o.articles >= 1 && o.claudeRank) ? 'confirmed' : 'proposed'; }
+  if (decision === 'reset') { delete o.decision; o.status = outletStatus(o); }
   else { o.decision = decision; o.status = decision === 'hidden' ? 'hidden' : 'confirmed'; }
   saveMediaMap(m);
   return o;

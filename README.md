@@ -283,8 +283,10 @@ sector, and how many journalists Relay knows there.
 4. Claude reviews the outlets found only through coverage. It drops vendors, governments, stock-quote sites,
    press-release sites and outlets outside the region, and rates the rest by importance.
 
-An outlet is **confirmed**, and shown to users, only when it has recent stories on the sector. Without Claude, only
-outlets with a clear country signal and steady coverage are kept. Ranking combines coverage (log scale), Claude's
+An outlet is **confirmed**, and shown to users, only when it has recent stories on the sector. An outlet found only
+through coverage also needs Claude to rate it an important title for the sector (3 or more of 5): minor titles
+(rated 2) stay visible to the administrator only, and those rated 1 are dropped. Without Claude, only outlets with a
+clear country signal and steady coverage are kept. Ranking combines coverage (log scale), Claude's
 order or importance rating, and Relay's catalogue tier. US lists keep up to 35 outlets and EU lists up to 50; an
 EU list can be narrowed to one country. The map is stored in `directory/mediamap.json`.
 
@@ -302,7 +304,8 @@ EU list can be narrowed to one country. The map is stored in `directory/mediamap
 - **Reset** an outlet to what the evidence says;
 - add an outlet by hand;
 - **Map this sector again**, or **Map all sectors now** (in the background, about an hour; it then finds reporters
-  at the new top outlets).
+  at the new top outlets). A run cut short by a restart or deploy carries on two minutes after the server starts
+  (at most twice, within a day).
 
 Decisions are kept when a sector is refreshed. API: `GET /api/mediamap` (sectors), `GET
 /api/mediamap?sector=&zone=us|eu`, `GET /api/admin/mediamap`, and `POST /api/admin/mediamap/run | research |
