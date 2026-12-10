@@ -37,3 +37,5 @@ services:
         sync: false
       - key: RESEND_WEBHOOK_SECRET  # optional: signing secret (whsec_...) of the Resend webhook for email.received
         sync: false
+      - key: ELEVENLABS_API_KEY     # optional: natural female voice for the voice interview
+        sync: false
