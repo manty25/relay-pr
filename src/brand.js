@@ -2,6 +2,7 @@
 // Order: Admin → System (saved in settings.json), then RELAY_BRAND_NAME, then "Relay".
 // Pages and scripts in public/ are written with "Relay"; the server swaps in the chosen name as it serves them.
 import { readJson, writeJson, globalFile } from './store.js';
+import { publicBase as canonicalBase } from './canonical.js';
 
 export const DEFAULT_BRAND = 'Relay';
 const FILE = () => globalFile('settings.json');
@@ -53,6 +54,6 @@ export const B = (strings, ...vals) => strings.reduce((out, s, i) => out + brand
 // HTTP headers are plain ASCII, so accents and spaces are dropped from the token.
 export const botName = () => `${brandName().normalize('NFKD').replace(/[^A-Za-z0-9]/g, '') || DEFAULT_BRAND}Bot`;
 export function botUserAgent() {
-  const base = (process.env.RELAY_PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
+  const base = canonicalBase();
   return `${botName()}/1.0 (+${base ? `${base}/about` : 'https://github.com/manty25/relay-pr'}; journalist research for PR outreach)`;
 }

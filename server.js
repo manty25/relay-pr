@@ -33,6 +33,7 @@ import { listPeople, allTags, peopleStats, tagPeople, removePerson, personById, 
 import { findReportersAt, startInboxUpgrade, inboxJobStatus } from './src/engine/staff.js';
 import { greeting as greetingFor } from './src/engine/inbox.js';
 import { brandName, brandText, brandSource, setBrandName, DEFAULT_BRAND, B } from './src/brand.js';
+import { BOOT_ID, redirectFor, startCanonicalChecks } from './src/canonical.js';
 import { onboardingState, updateOnboarding } from './src/engine/onboarding.js';
 import { addInquiry, listInquiries, setInquiryStatus, inquiryText, TOPICS as INQUIRY_TOPICS } from './src/engine/inquiries.js';
 import { rolesAllowed, previewBrief, websiteSuggestions } from './src/engine/campaign.js';
@@ -528,6 +529,9 @@ export function createServer() {
     const url = new URL(req.url, 'http://local');
     const parts = url.pathname.split('/');
     try {
+      // Your own domain is live: pages opened on any other address move there (Render's address keeps working).
+      const canonical = redirectFor(req, url);
+      if (canonical) { res.writeHead(301, { location: canonical, 'cache-control': 'no-cache' }); return res.end(); }
       if (parts[1] === 'r' && parts[2]) {
         const link = recordClick(parts[2], { referer: req.headers.referer });
         if (!link) return send(res, 404, { error: 'Unknown link' });
@@ -546,7 +550,7 @@ export function createServer() {
         const r = await handleInbound(event, { loadCampaign, logReply, classify: llmAvailable() ? classifyReply : null });
         return send(res, 200, r);
       }
-      if (url.pathname === '/healthz') { const mu = process.memoryUsage(); return send(res, 200, { ok: true, memoryMb: Math.round(mu.rss / 1e6), heapMb: Math.round(mu.heapUsed / 1e6), upSeconds: Math.round(process.uptime()) }); } // public, for the host's health checks
+      if (url.pathname === '/healthz') { const mu = process.memoryUsage(); return send(res, 200, { ok: true, boot: BOOT_ID, memoryMb: Math.round(mu.rss / 1e6), heapMb: Math.round(mu.heapUsed / 1e6), upSeconds: Math.round(process.uptime()) }); } // public, for the host's health checks
       if (parts[1] === 'login' || parts[1] === 'auth') { if (await authRoutes(req, res, url)) return; }
       if (['j', 'for-journalists', 'charter'].includes(parts[1])) { if (await journalistRoutes(req, res, url, parts)) return; }
       if (parts[1] === 'about') { if (await aboutRoutes(req, res, parts)) return; }
@@ -641,6 +645,7 @@ export function start({ port = PORT, host = HOST } = {}) {
     console.log(`Data: ${dataDir()}`);
   });
   startScheduler();
+  startCanonicalChecks(); // switches links and pages to RELAY_PUBLIC_URL once that domain reaches this app
   // Shortly after start, look up recent articles for anyone who has none yet.
   // Background work must never take the server down: log stray errors instead of exiting.
   process.on('unhandledRejection', (e) => console.error('unhandled rejection:', e?.stack || e));

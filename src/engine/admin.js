@@ -11,6 +11,7 @@ import { ttsStatus } from '../distribute/tts.js';
 import { apolloEnabled, apolloCap } from './apollo.js';
 import { currentPlan } from '../plans.js';
 import { listInquiries } from './inquiries.js';
+import { status as addressStatus, hostOf } from '../canonical.js';
 import * as auth from '../auth.js';
 import { ratingStats } from './jprefs.js';
 
@@ -93,6 +94,11 @@ export function systemOverview() {
   return {
     items: [
       item('claude', 'Writing and research (Claude)', llmAvailable() ? 'ok' : 'critical', llmAvailable() ? `Connected · ${MODEL}` : 'Not connected: campaigns use the offline writer and pitches aren’t tailored.', ['ANTHROPIC_API_KEY', 'RELAY_MODEL']),
+      (() => {
+        const a = addressStatus();
+        if (a.pending) return item('address', 'Web address', a.live ? 'ok' : 'warning', a.live ? `Live at ${hostOf(a.wanted)}. Visits to ${hostOf(a.render)} and other addresses are redirected there; links in emails use it.` : `${hostOf(a.wanted)} doesn’t reach this app yet: ${a.error || 'not checked yet'}. Until it does, links keep using ${hostOf(a.render)}, so nothing breaks. Checked every 10 minutes${a.checkedAt ? `, last at ${a.checkedAt.slice(11, 16)} UTC` : ''}.`, ['RELAY_PUBLIC_URL']);
+        return item('address', 'Web address', a.wanted || a.render ? 'info' : 'off', a.using ? `Using ${hostOf(a.using)}. To use your own domain, add it in Render (Settings → Custom Domains) and set RELAY_PUBLIC_URL.` : 'Local: links use this computer’s address.', ['RELAY_PUBLIC_URL']);
+      })(),
       item('email', 'Sending email', provider === 'outbox' ? 'warning' : 'ok', provider === 'outbox' ? 'No email service: messages only go to the outbox.' : `Through ${provider === 'resend' ? 'Resend' : provider}. Use “Check connection” to see verified domains.`, ['RESEND_API_KEY', 'RELAY_EMAIL_PROVIDER']),
       item('replies', 'Automatic reply logging', replies.enabled && replies.webhookSecret ? 'ok' : replies.enabled ? 'warning' : 'off', replies.enabled ? (replies.webhookSecret ? `Replies arrive at *@${replies.domain} and are logged and forwarded.` : 'Reply domain set, but the webhook secret is missing.') : 'Off: journalists’ replies go straight to your inbox and are logged by hand.', ['RELAY_REPLY_DOMAIN', 'RESEND_WEBHOOK_SECRET', 'RELAY_REPLY_FORWARD_TO']),
       item('voice', 'Interview voice', voice.provider === 'elevenlabs' ? 'ok' : 'off', voice.provider === 'elevenlabs' ? `ElevenLabs · ${voice.voice}` : 'Off: interview questions are shown as text.', ['ELEVENLABS_API_KEY', 'RELAY_TTS_VOICE_ID']),

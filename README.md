@@ -254,6 +254,21 @@ introduces itself to news sites as `<Name>Bot` (e.g. LedelarkBot) with a link to
 Outside the app, a rename also needs: the Google sign-in consent screen's app name (Google Cloud console), the
 web address (a custom domain in Render), and optionally the sign-in sender (`RELAY_AUTH_FROM`).
 
+### Your own domain
+
+1. In Render: your service → **Settings → Custom Domains** → add the domain (e.g. `ledelark.com`). Render also
+   adds `www` and redirects it. At your registrar, add the records Render shows: a CNAME for `www` to your
+   `onrender.com` address, and for the bare domain an ALIAS/ANAME to the same address (or an A record to
+   `216.24.57.1` if your registrar has no ALIAS). Remove any AAAA records.
+2. In Google Cloud (if Google sign-in is on): add `https://<domain>/auth/google/callback` as a redirect URI and
+   `https://<domain>` as a JavaScript origin (keep the old ones).
+3. In Render's Environment: set `RELAY_PUBLIC_URL=https://<domain>`.
+
+You can do step 3 before DNS is ready: the app checks every 10 minutes whether the domain reaches it, and only
+then switches sign-in, journalist and newsroom links to it and redirects page visits on the old address (API,
+webhooks, health checks and tracked links aren't redirected). Admin → System → *Web address* shows where it
+stands. The `onrender.com` address keeps working, so links in pitches already sent stay valid.
+
 ### Getting started (new users)
 
 New accounts are guided to a first campaign with as little reading as possible:
@@ -555,7 +570,7 @@ button points, for example a Stripe payment link or a sales form. Taking the pay
 | `RELAY_TEST_INBOX` | In test mode, also send every pitch to this address only (subject shows the intended recipient). |
 | `BLUESKY_HANDLE` + `BLUESKY_APP_PASSWORD`, `MASTODON_URL` + `MASTODON_TOKEN` | Live social posting. |
 | `RELAY_SOCIAL_WEBHOOK` | Post LinkedIn/X/Threads through Zapier, Make, n8n or Typefully. |
-| `RELAY_PUBLIC_URL` | Public base URL for newsroom pages and tracked links (defaults to Render's address on Render). |
+| `RELAY_PUBLIC_URL` | Your own domain, e.g. `https://ledelark.com`: used for links and redirects once it reaches the app (until then, Render's address). |
 | `RELAY_NEWSROOM_DIR` | Mirror the newsroom (HTML, RSS, sitemap, llms.txt) into a static-site folder on live publish. |
 | `RELAY_OFFLINE=1` | Skip live media discovery (GDELT + Google News). |
 | `NODE_USE_ENV_PROXY=1` | Needed only behind an HTTPS proxy (corporate networks, some cloud sandboxes): Node's built-in fetch ignores `HTTPS_PROXY` without it (Node ≥ 22.21). Without it, discovery silently falls back to the built-in outlet list. |

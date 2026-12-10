@@ -3,10 +3,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { dataDir, writeText, readJson, writeJson, audit } from '../store.js';
+import { publicBase as canonicalBase } from '../canonical.js';
 import { escapeHtml, slug } from '../util.js';
 
 // RENDER_EXTERNAL_URL is set automatically on Render, so links work there without configuration.
-export const publicBase = () => (process.env.RELAY_PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${process.env.PORT || 8787}`).replace(/\/$/, '');
+// Your own domain once it reaches this app, else Render's address (see canonical.js).
+export const publicBase = () => (canonicalBase() || `http://localhost:${process.env.PORT || 8787}`).replace(/\/$/, '');
 export const newsroomRoot = () => path.join(dataDir(), 'newsroom');
 
 export function releasePath(campaign) {

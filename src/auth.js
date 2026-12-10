@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { dataDir, readJson, writeJson, ensureDir, userRoot } from './store.js';
 import { B } from './brand.js';
+import { publicBase as canonicalBase } from './canonical.js';
 
 const DAY = 86400000;
 const SESSION_DAYS = 30;
@@ -128,7 +129,7 @@ export function destroySession(req) {
 // Links in emails and the Google redirect always use the configured public address (never the request's Host
 // header, which could be forged to send a sign-in link to someone else's site).
 export function publicUrl(req) {
-  const fixed = process.env.RELAY_PUBLIC_URL || process.env.RENDER_EXTERNAL_URL;
+  const fixed = canonicalBase(); // your domain once it reaches this app, else Render's address
   if (fixed) return fixed.replace(/\/+$/, '');
   const host = req.headers.host || 'localhost';
   if (authRequired() && !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) throw new Error('Set RELAY_PUBLIC_URL to this app’s address to enable sign-in links.');
