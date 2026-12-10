@@ -10,7 +10,8 @@ const auth = await import('../src/auth.js');
 const relay = await import('../src/index.js');
 const dir = await import('../src/engine/directory.js');
 const { importContactsCsv } = await import('../src/engine/contacts.js');
-const { runAsUser } = await import('../src/store.js');
+const { runAsUser, loadCampaign } = await import('../src/store.js');
+const { runJobs } = await import('../src/engine/campaign.js');
 const { createServer } = await import('../server.js');
 const server = createServer();
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -51,23 +52,41 @@ test('the address can’t be fished out by search, the card or an export', async
   assert.equal((await call('/api/directory')).status, 403, 'the raw directory is for the administrator');
 });
 
-test('adding him to a campaign isn’t enough: the address appears once you approve the campaign, and stays', async () => {
-  const brief = { ...relay.SAMPLE_BRIEF, news: 'Northwind Aero wins a $40 million Air Force contract for drone detection radar.', org: 'Northwind Aero' };
-  const c = (await call('/api/campaigns', { method: 'POST', body: { brief, research: false } })).body;
+test('adding him isn’t enough, nor is approving a test campaign — even after a test run; a live approval reveals him', async () => {
+  const c = (await call('/api/campaigns', { method: 'POST', body: { brief: relay.SAMPLE_BRIEF, research: false } })).body;
   const patched = (await call(`/api/campaigns/${c.id}`, { method: 'PATCH', body: { selection: { add: ['j:aaron-mehta@breakingdefense.com'] } } })).body;
   const t = patched.targets.find((x) => x.name === 'Aaron Mehta');
   assert.ok(t, 'he is on the media list');
   assert.equal(t.email, ''); assert.equal(t.addressHidden, true); assert.equal(t.emailDomain, 'breakingmedia.com');
-  const got = (await call(`/api/campaigns/${c.id}`)).body;
-  assert.doesNotMatch(JSON.stringify(got), /amehta@breakingmedia\.com/, 'not in the media list, pitches, follow-ups or tailoring');
+  assert.doesNotMatch(JSON.stringify((await call(`/api/campaigns/${c.id}`)).body), /amehta@breakingmedia\.com/, 'not in the media list, pitches, follow-ups or tailoring');
   assert.doesNotMatch(String((await call(`/api/campaigns/${c.id}/media-list.csv`)).body), /amehta@/);
+
+  // Test mode: approve, launch and send everything to the outbox. Still hidden, in the outbox files too.
+  assert.equal((await call(`/api/campaigns/${c.id}/approve`, { method: 'POST', body: {} })).status, 200);
+  assert.equal((await call(`/api/campaigns/${c.id}/launch`, { method: 'POST', body: {} })).status, 200);
+  await runAsUser(user.id, async () => { await runJobs(loadCampaign(c.id), { all: true }); });
+  const files = (await call(`/api/campaigns/${c.id}/outbox`)).body;
+  assert.ok(files.length > 0);
+  let sawHim = false;
+  for (const f of files) {
+    const text = String((await call(`/api/campaigns/${c.id}/outbox/${f}`)).body);
+    assert.doesNotMatch(text, /amehta@breakingmedia\.com/i, f);
+    if (/address-on-file@breakingmedia\.com/.test(text)) sawHim = true;
+  }
+  assert.ok(sawHim, 'his test pitch is there, addressed to "address on file"');
   assert.equal((await row()).find((r) => r.name === 'Aaron Mehta').addressHidden, true);
 
-  const approved = (await call(`/api/campaigns/${c.id}/approve`, { method: 'POST', body: {} })).body;
-  assert.equal(approved.targets.find((x) => x.name === 'Aaron Mehta').email, 'amehta@breakingmedia.com');
+  // Live: a new campaign with him on it, approved in live mode.
+  const live = (await call('/api/campaigns', { method: 'POST', body: { brief: relay.SAMPLE_BRIEF, research: false } })).body;
+  await call(`/api/campaigns/${live.id}`, { method: 'PATCH', body: { mode: 'live' } });
+  await call(`/api/campaigns/${live.id}`, { method: 'PATCH', body: { selection: { add: ['j:aaron-mehta@breakingdefense.com'] } } });
+  const approved = await call(`/api/campaigns/${live.id}/approve`, { method: 'POST', body: {} });
+  assert.equal(approved.status, 200, JSON.stringify(approved.body).slice(0, 200));
+  assert.equal(approved.body.targets.find((x) => x.name === 'Aaron Mehta').email, 'amehta@breakingmedia.com');
   assert.equal((await row()).find((r) => r.name === 'Aaron Mehta').email, 'amehta@breakingmedia.com');
-  // Editing the list afterwards un-approves the campaign, but what you've chosen stays visible.
-  await call(`/api/campaigns/${c.id}`, { method: 'PATCH', body: { selection: { remove: ['j:aaron-mehta@breakingdefense.com'] } } });
+  assert.match(String((await call(`/api/campaigns/${c.id}/outbox/${files[0]}`)).body), /@/, 'the earlier test outbox now shows him too');
+  // Editing the live list afterwards un-approves it, but what you've chosen stays visible.
+  await call(`/api/campaigns/${live.id}`, { method: 'PATCH', body: { selection: { remove: ['j:aaron-mehta@breakingdefense.com'] } } });
   assert.equal((await row()).find((r) => r.name === 'Aaron Mehta').email, 'amehta@breakingmedia.com');
 });
 

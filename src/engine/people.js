@@ -43,14 +43,13 @@ function fromJournalist(j, supp) {
   };
 }
 
-// Researched journalists' addresses are Relay's: you see one once you've chosen to pitch that journalist, i.e.
-// approved a campaign that includes them. Relay's own picks for a campaign you haven't approved don't count, and
-// the example campaign never does. Approvals are also recorded, so editing the list afterwards doesn't hide them.
-// Your own list is always yours.
+// Researched journalists' addresses are Relay's: you see one once you've chosen to pitch that journalist for real,
+// i.e. approved a live campaign that includes them. Relay's own picks for a campaign you haven't approved don't
+// count, nor do test-mode campaigns (they're never sent) or the example. Live approvals are recorded, so editing
+// the list afterwards doesn't hide them again. Your own list is always yours.
 const REVEALS = () => userFile('revealed.json');
-const APPROVED = new Set(['approved', 'live', 'monitoring']);
 export function recordReveals(c) {
-  if (!c || c.example) return;
+  if (!c || c.example || c.mode !== 'live') return;
   const r = readJson(REVEALS(), {});
   const at = new Date().toISOString();
   for (const t of c.targets || []) if (t.email && !t.demo) r[String(t.email).toLowerCase()] ||= at;
@@ -59,7 +58,7 @@ export function recordReveals(c) {
 }
 let revealCache = { key: null, set: new Set() };
 export function revealedEmails() {
-  const camps = listCampaigns().filter((s) => !s.example && (APPROVED.has(s.status) || s.launchedAt));
+  const camps = listCampaigns().filter((s) => !s.example && s.mode === 'live' && (s.approvedAt || s.launchedAt));
   const key = `${currentUser() || ''}|${camps.map((c) => `${c.id}:${c.updatedAt || c.createdAt}`).join(',')}`;
   if (revealCache.key !== key) {
     const set = new Set();
@@ -80,12 +79,20 @@ export function researchedEmails() {
   }
   return dirCache.set;
 }
+// Researched addresses on this campaign you haven't chosen yet (for masking the campaign and its outbox files).
+function hiderFor() {
+  const revealed = revealedEmails(), dir = researchedEmails();
+  const own = new Set(loadContacts().map((x) => String(x.email).toLowerCase()));
+  return (e) => { const k = String(e || '').toLowerCase(); return Boolean(k) && dir.has(k) && !own.has(k) && !revealed.has(k); };
+}
+export function hiddenEmailsFor(c) {
+  const hide = hiderFor();
+  return [...new Set([...(c?.targets || []), ...(c?.removedTargets || [])].map((t) => String(t.email || '').toLowerCase()).filter(hide))];
+}
 // A campaign as the browser gets it: researched addresses you haven't chosen yet say only that one is on file.
 export function campaignForViewer(c) {
   if (!c) return c;
-  const revealed = revealedEmails(), dir = researchedEmails();
-  const own = new Set(loadContacts().map((x) => String(x.email).toLowerCase()));
-  const hide = (e) => { const k = String(e || '').toLowerCase(); return Boolean(k) && dir.has(k) && !own.has(k) && !revealed.has(k); };
+  const hide = hiderFor();
   const mask = (o) => (o && hide(o.email) ? { ...o, email: '', addressHidden: true, emailDomain: String(o.email).split('@')[1] || '', emailSource: '' } : o);
   const out = { ...c, targets: (c.targets || []).map(mask), removedTargets: (c.removedTargets || []).map(mask) };
   if (c.assets) out.assets = { ...c.assets, pitches: (c.assets.pitches || []).map(mask), ...(c.assets.followUps ? { followUps: c.assets.followUps.map(mask) } : {}) };

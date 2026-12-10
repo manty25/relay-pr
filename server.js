@@ -29,7 +29,7 @@ import { runResearch, researchState, researchEnabled, runTailoring, tailoringSta
 import { searchDirectory, directoryStats, forgetJournalist, directoryCsv, flushDirectory } from './src/engine/directory.js';
 import { currentPlan, PLANS, upgradeUrl } from './src/plans.js';
 import { apolloEnabled, apolloCap } from './src/engine/apollo.js';
-import { listPeople, allTags, peopleStats, tagPeople, removePerson, personById, personKeyOf, fitFor, colleaguesOf, editContact, forViewer, campaignForViewer } from './src/engine/people.js';
+import { listPeople, allTags, peopleStats, tagPeople, removePerson, personById, personKeyOf, fitFor, colleaguesOf, editContact, forViewer, campaignForViewer, hiddenEmailsFor } from './src/engine/people.js';
 import { findReportersAt, startInboxUpgrade, inboxJobStatus } from './src/engine/staff.js';
 import { greeting as greetingFor } from './src/engine/inbox.js';
 import { brandName, brandText, brandSource, setBrandName, DEFAULT_BRAND, B } from './src/brand.js';
@@ -518,7 +518,16 @@ async function api(req, res, parts, url) {
       if (c2 === 'newsroom-preview' && m === 'GET') return send(res, 200, camp.assets.newsroomHtml, TYPES['.html']);
       if (c2 === 'outbox' && m === 'GET') {
         if (!rest.length) return send(res, 200, outboxFiles(camp.id));
-        return serveFile(res, path.join(campaignDir(camp.id), 'outbox'), rest.join('/'));
+        // Test sends sit in the outbox with the reporter's address: it stays hidden until you approve them in a live campaign.
+        const hidden = hiddenEmailsFor(camp);
+        const root = path.join(campaignDir(camp.id), 'outbox');
+        const file = path.resolve(root, '.' + path.posix.normalize('/' + decodeURIComponent(rest.join('/'))));
+        if (hidden.length && file.startsWith(path.resolve(root)) && fs.existsSync(file) && fs.statSync(file).isFile()) {
+          let text = fs.readFileSync(file, 'utf8');
+          for (const e of hidden) text = text.replace(new RegExp(e.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), `address-on-file@${e.split('@')[1]}`);
+          return send(res, 200, text, 'text/plain; charset=utf-8');
+        }
+        return serveFile(res, root, rest.join('/'));
       }
     } catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(400, e.message); }
   }
