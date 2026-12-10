@@ -48,3 +48,11 @@ export const forgetBrandCache = () => { cached = null; textCache.clear(); };
 // Tag for our own wording with values in it: B`Sent by ${sender} via Relay.` brands the text, never the values
 // (a client called "Relay Robotics" stays as it is).
 export const B = (strings, ...vals) => strings.reduce((out, s, i) => out + brandText(s) + (i < vals.length ? String(vals[i]) : ''), '');
+
+// How Relay's research crawler introduces itself to news sites: "<Name>Bot", with a link to the About page.
+// HTTP headers are plain ASCII, so accents and spaces are dropped from the token.
+export const botName = () => `${brandName().normalize('NFKD').replace(/[^A-Za-z0-9]/g, '') || DEFAULT_BRAND}Bot`;
+export function botUserAgent() {
+  const base = (process.env.RELAY_PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
+  return `${botName()}/1.0 (+${base ? `${base}/about` : 'https://github.com/manty25/relay-pr'}; journalist research for PR outreach)`;
+}

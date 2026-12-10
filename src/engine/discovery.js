@@ -3,13 +3,13 @@
 // Both fail soft: on network errors Relay continues with the static outlet database.
 
 import { SECTOR_PHRASES, BEAT_HINTS } from '../knowledge/topics.js';
-const UA = 'RelayPR/1.0 (+media-discovery)';
+import { botUserAgent } from '../brand.js';
 
 async function getText(url, timeoutMs = 7000, fetchImpl = globalThis.fetch) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
-    const res = await fetchImpl(url, { headers: { 'user-agent': UA }, signal: ctl.signal });
+    const res = await fetchImpl(url, { headers: { 'user-agent': botUserAgent() }, signal: ctl.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.text();
   } finally { clearTimeout(timer); }

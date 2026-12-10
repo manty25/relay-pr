@@ -247,7 +247,9 @@ The name is one setting: **Admin → System → Product name** (or `RELAY_BRAND_
 wins). It changes every page, the browser tab and favicon initial, sign-in, test and journalist emails, the
 footer on new pitches, and the journalist pages and charter, with no redeploy. Pitches already written keep the
 name they were written with. People's own words are never changed (a client called "Relay Robotics" stays as it
-is), and neither are internal names such as settings keys and the research crawler's user agent.
+is), and neither are internal names such as settings keys. The research crawler follows the name too: it
+introduces itself to news sites as `<Name>Bot` (e.g. LedelarkBot) with a link to the About page at
+`RELAY_PUBLIC_URL`, and still honours robots.txt rules sites wrote for its earlier name, RelayBot.
 
 Outside the app, a rename also needs: the Google sign-in consent screen's app name (Google Cloud console), the
 web address (a custom domain in Render), and optionally the sign-in sender (`RELAY_AUTH_FROM`).

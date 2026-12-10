@@ -3,8 +3,10 @@
 // read the bylines, visit the author pages, and read the outlet's contact/tips/masthead pages.
 // Only addresses the outlet itself publishes are kept — never guessed, never probed — each with its source.
 import { domainOf } from './discovery.js';
+import { botName, botUserAgent } from '../brand.js';
 
-export const USER_AGENT = 'RelayBot/1.0 (+https://github.com/manty25/relay-pr; journalist research for PR outreach)';
+// The crawler's name follows the product name (LedelarkBot, …); see brand.js.
+export const userAgent = () => botUserAgent();
 const PAGE_TIMEOUT = 8000;
 const MAX_BYTES = 1_500_000;
 
@@ -121,7 +123,9 @@ export function parseRobots(txt) {
     lastWasAgent = false;
     if (cur && (k === 'allow' || k === 'disallow')) cur.rules.push({ allow: k === 'allow', path: v });
   }
-  const pick = groups.find((g) => g.agents.some((a) => a.includes('relaybot'))) || groups.find((g) => g.agents.includes('*'));
+  // Rules for our current name first, then any a site wrote for our earlier name (RelayBot), then everyone's.
+  const own = [botName().toLowerCase(), 'relaybot'];
+  const pick = own.map((n) => groups.find((g) => g.agents.some((a) => a.includes(n)))).find(Boolean) || groups.find((g) => g.agents.includes('*'));
   const rules = (pick?.rules || []).filter((r) => r.path);
   return (path) => {
     let best = null;
@@ -141,7 +145,7 @@ export class PoliteFetcher {
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), PAGE_TIMEOUT);
     try {
-      const res = await this.fetchImpl(url, { headers: { 'user-agent': USER_AGENT, accept: 'text/html,application/xhtml+xml,application/rss+xml,application/xml;q=0.9,*/*;q=0.5' }, signal: ctl.signal, redirect: 'follow' });
+      const res = await this.fetchImpl(url, { headers: { 'user-agent': userAgent(), accept: 'text/html,application/xhtml+xml,application/rss+xml,application/xml;q=0.9,*/*;q=0.5' }, signal: ctl.signal, redirect: 'follow' });
       if (!res.ok) return null;
       const type = res.headers.get('content-type') || '';
       if (type && !/html|xml|rss|atom|text\/plain/i.test(type)) return null;

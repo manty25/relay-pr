@@ -58,6 +58,21 @@ test('new pitches say “via Bylark”; a client called Relay Robotics keeps its
   assert.match(brand.B`Sent by ${'Relay Robotics'} via Relay.`, /^Sent by Relay Robotics via Bylark\.$/);
 });
 
+test('the research crawler is named after the product and links to its About page', async () => {
+  const research = await import('../src/engine/research.js');
+  await post(owner, '/api/admin/brand', { name: 'Ledelark' });
+  assert.equal(brand.botName(), 'LedelarkBot');
+  process.env.RELAY_PUBLIC_URL = 'https://ledelark.example/';
+  assert.equal(research.userAgent(), 'LedelarkBot/1.0 (+https://ledelark.example/about; journalist research for PR outreach)');
+  delete process.env.RELAY_PUBLIC_URL;
+  // robots.txt: rules for our name, else rules a site wrote for our earlier name, else everyone's.
+  assert.equal(research.parseRobots('User-agent: LedelarkBot\nDisallow: /\n\nUser-agent: *\nAllow: /')('/news'), false);
+  assert.equal(research.parseRobots('User-agent: RelayBot\nDisallow: /private/\n\nUser-agent: *\nDisallow: /')('/news'), true);
+  assert.equal(research.parseRobots('User-agent: RelayBot\nDisallow: /private/')('/private/x'), false);
+  await post(owner, '/api/admin/brand', { name: 'Lédé Lark' });
+  assert.equal(brand.botName(), 'LedeLarkBot', 'plain ASCII in the header');
+});
+
 test('reset goes back to the default', async () => {
   const r = await post(owner, '/api/admin/brand', { name: '' });
   assert.equal((await r.json()).name, 'Relay');
