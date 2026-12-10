@@ -73,7 +73,7 @@ const TIP_TEXT = {
 const ob = () => state.me?.onboarding || null;
 // Researched journalists' addresses appear once they're on one of your campaigns; until then the row says one is on file.
 const reachable = (x) => Boolean(x.email || x.addressHidden);
-const HIDDEN_TIP = 'Relay has a verified address for this journalist. It appears once you approve a live campaign that pitches them (test campaigns and the example don’t count). Relay sends the pitch either way.';
+const HIDDEN_TIP = 'Relay has a verified address for this journalist. Relay sends your pitch to it; if they reply, they become your contact and the address shows here.';
 const hiddenAddress = (x) => h('div', { class: 'small hiddenaddr', title: HIDDEN_TIP }, h('span', { class: 'lock', 'aria-hidden': 'true' }), `Address on file${x.emailDomain ? ` · @${x.emailDomain}` : ''}`);
 function seeTip(id) { const o = ob(); if (o && !o.tipsSeen.includes(id)) o.tipsSeen.push(id); api('onboarding', { method: 'POST', body: { tip: id } }).catch(() => {}); }
 function tip(id) {
@@ -542,7 +542,7 @@ function assets(c) {
         cur = i; const p = all[i];
         rows.forEach((r, k) => r.classList.toggle('sel', k === i));
         subj.value = p.subject; body.value = p.body;
-        meta.textContent = `To ${p.name}${p.email ? ` <${p.email}>` : p.addressHidden ? ` (address on file at @${p.emailDomain}; shown once you approve this campaign in live mode)` : ''} · ${fmt.dt(p.sendAt, c.brief.timezone)}${p.demo ? ' · test desk, never delivered' : ''}`;
+        meta.textContent = `To ${p.name}${p.email ? ` <${p.email}>` : p.addressHidden ? ` (address on file at @${p.emailDomain}; Relay sends to it)` : ''} · ${fmt.dt(p.sendAt, c.brief.timezone)}${p.demo ? ' · test desk, never delivered' : ''}`;
         const r = c.tailoring?.byTarget?.[p.targetId];
         why.replaceChildren(...(r && r.email === p.email && p.kind !== 'follow_up' ? [
           h('div', { class: 'spread', style: 'gap:8px' }, h('strong', {}, 'Why this reporter'), h('div', { class: 'row', style: 'gap:6px' }, fitChip(r), p.tailored ? badge('Written for them') : null)),
@@ -799,7 +799,7 @@ async function openCard(id, campaignId, { refresh = false } = {}) {
       h('p', { class: 'small muted', style: 'margin:6px 0 0' }, 'Relay applies these automatically for every sender.')) : null,
     h('section', { class: 'cardsec' }, h('h4', {}, 'Contact'),
       h('div', { style: 'margin-top:10px' }, p.email || (p.addressHidden ? hiddenAddress(p) : h('span', { class: 'muted' }, 'No address yet'))),
-      h('div', { class: 'small muted' }, p.sources.includes('list') ? 'From your uploaded list' : p.kind === 'desk' ? 'Outlet desk / test address' : p.addressHidden ? 'Found and verified by Relay. The address appears once you approve a live campaign that pitches them' : p.email ? 'Found and verified by Relay' : '', p.verifiedAt && !p.sources.includes('list') ? ` · checked ${p.verifiedAt.slice(0, 10)}` : ''),
+      h('div', { class: 'small muted' }, p.sources.includes('list') ? 'From your uploaded list' : p.kind === 'desk' ? 'Outlet desk / test address' : p.addressHidden ? 'Found and verified by Relay, which sends your pitches to it. It shows here if they reply to you' : p.email ? 'Found and verified by Relay' : '', p.verifiedAt && !p.sources.includes('list') ? ` · checked ${p.verifiedAt.slice(0, 10)}` : ''),
       Object.keys(p.social || {}).length ? h('div', { class: 'src', style: 'margin-top:8px' }, ...Object.entries(p.social).map(([k, v]) => badge(`${k}: ${v}`))) : null,
       p.profileUrl ? h('div', { class: 'small', style: 'margin-top:6px' }, h('a', { href: p.profileUrl, target: '_blank', rel: 'noopener' }, 'Author page ↗')) : null)].filter(Boolean));
 }
@@ -1128,7 +1128,7 @@ async function viewJournalists() {
       }))))
       : h('div', { class: 'empty' }, h('h2', {}, data.stats.total || show === 'dnc' ? 'Nobody matches' : 'No journalists yet'), h('p', {}, data.stats.total || show === 'dnc' ? 'Try another search or filter.' : 'Import your contact list above, or build a campaign — Relay researches the reporters who cover your topic and adds them here.')),
     data.hidden > 0 ? h('div', { class: 'banner', style: 'margin-top:20px' }, `${data.hidden} more researched journalists match. Pro shows your whole database. `, h('a', { href: '#/plans' }, 'See plans →')) : null,
-    h('p', { class: 'small muted', style: 'margin-top:20px' }, '“Your list” is what you upload — Relay never changes or shares it. “Researched” journalists are found and kept up to date by Relay; their addresses appear once you approve a live campaign that pitches them. Tags are yours: use them to group journalists, then add a whole tag to a campaign.'));
+    h('p', { class: 'small muted', style: 'margin-top:20px' }, '“Your list” is what you upload — Relay never changes or shares it. “Researched” journalists are found and kept up to date by Relay; Relay sends your pitches to their addresses, and a journalist who replies becomes your contact. Tags are yours: use them to group journalists, then add a whole tag to a campaign.'));
   refreshBulk();
 }
 
@@ -1142,21 +1142,70 @@ function importer(done) {
     h('div', {}, h('button', { class: 'btn pri sm', type: 'button', onclick: (e) => busy(e.currentTarget, 'Importing…', () => api('contacts/import', { method: 'POST', body: csv.value })).then((r) => { toast(`Added ${r.added}, updated ${r.updated}${r.rejected ? `, skipped ${r.rejected} without a valid email` : ''}`); done(); }) }, 'Import')));
 }
 
+// Send from your own domain: the app adds it to its email service and shows the DNS records to add.
+function sendingDomainPanel(sd, c, redraw) {
+  const domainIn = h('input', { type: 'text', value: sd.domain || String(c.brief.sender.email || '').split('@')[1] || '', placeholder: 'yourcompany.com', 'aria-label': 'Your domain', style: 'max-width:260px' });
+  const err = h('div', { class: 'small i-err', role: 'alert' });
+  const act = (btn, label, fn) => busy(btn, label, fn).then(redraw).catch((e) => { err.textContent = e.message; });
+  const copy = async (text, btn) => { try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; } catch { btn.textContent = 'Select and copy'; } };
+  const STATUS = { verified: ['Verified', 'ok'], pending: ['Checking DNS…', 'warn'], not_started: ['Waiting for DNS records', 'warn'], failed: ['Records not found', 'err'], temporary_failure: ['Checking again soon', 'warn'] };
+  if (!sd.domain) {
+    return h('div', { class: 'domainbox' }, h('strong', {}, 'Send from your own domain'),
+      h('p', { class: 'small muted', style: 'margin:4px 0 10px' }, 'Pitches come from your own address, and journalists are more likely to open them. You add three DNS records once; it usually takes a few minutes.'),
+      h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, domainIn, h('button', { class: 'btn pri sm', type: 'button', onclick: (e) => act(e.currentTarget, 'Setting up…', () => api('sending/domain', { method: 'POST', body: { domain: domainIn.value } })) }, 'Set up domain')), err);
+  }
+  const [label, kind] = STATUS[sd.status] || [sd.status || 'Waiting', 'warn'];
+  if (sd.status === 'verified') {
+    return h('div', { class: 'domainbox' }, h('div', { class: 'spread' }, h('strong', {}, `✓ ${sd.domain} is verified`), h('button', { class: 'link', type: 'button', onclick: (e) => { if (confirm(`Stop sending from ${sd.domain}?`)) act(e.currentTarget, 'Removing…', () => api('sending/domain', { method: 'DELETE' })); } }, 'Remove')),
+      h('p', { class: 'small muted', style: 'margin:4px 0 0' }, `Any sender address at ${sd.domain} works in your campaigns.`), err);
+  }
+  return h('div', { class: 'domainbox' },
+    h('div', { class: 'spread' }, h('strong', {}, `Verify ${sd.domain}`), badge(label, kind)),
+    h('p', { class: 'small muted', style: 'margin:4px 0 10px' }, 'Add these records at your domain’s DNS provider (where you bought the domain, or Cloudflare), then press Check. Records can take a few minutes to an hour to show up.'),
+    h('div', { class: 'tablewrap' }, h('table', { class: 'dnstable' }, h('thead', {}, h('tr', {}, h('th', {}, 'Type'), h('th', {}, 'Name'), h('th', {}, 'Value'), h('th', {}, 'Priority'), h('th', {}, ''))),
+      h('tbody', {}, ...sd.records.map((r) => {
+        const btn = h('button', { class: 'link', type: 'button', onclick: (e) => copy(r.value, e.currentTarget) }, 'Copy');
+        return h('tr', {}, h('td', {}, r.type), h('td', { class: 'mono small' }, r.name), h('td', { class: 'mono small dnsval' }, r.value), h('td', { class: 'num' }, r.priority ?? ''), h('td', {}, btn, r.status === 'verified' ? h('div', { class: 'small i-ok' }, '✓') : null));
+      })))),
+    sd.error ? h('p', { class: 'small i-err', style: 'margin:8px 0 0' }, sd.error) : null,
+    h('div', { class: 'row', style: 'gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center' },
+      h('button', { class: 'btn pri sm', type: 'button', onclick: (e) => act(e.currentTarget, 'Checking…', () => api('sending/check', { method: 'POST', body: {} })) }, 'Check now'),
+      h('button', { class: 'link', type: 'button', onclick: (e) => act(e.currentTarget, 'Removing…', () => api('sending/domain', { method: 'DELETE' })) }, 'Use a different domain'),
+      sd.checkedAt ? h('span', { class: 'small muted' }, `Last checked ${fmt.rel(sd.checkedAt)}`) : null), err);
+}
+
 async function launch(c) {
   const [comp, outbox, st] = await Promise.all([api(`campaigns/${c.id}/compliance`), api(`campaigns/${c.id}/outbox`).catch(() => []), api('status').catch(() => ({}))]);
   const PROVIDER = { resend: 'Resend', postmark: 'Postmark', sendgrid: 'SendGrid' };
   const te = c.compliance?.testEmail;
   const testTo = h('input', { type: 'email', value: te?.to || (/^[^\s@\[]+@/.test(c.brief.contact.email || '') ? c.brief.contact.email : ''), placeholder: 'you@yourcompany.com', 'aria-label': 'Send the test email to' });
-  const testNote = h('div', { class: 'small', 'aria-live': 'polite' }, te ? (te.ok ? h('span', { class: 'i-ok' }, `✓ Sent ${fmt.rel(te.at)} from ${te.from} to ${te.to}. Check it arrived (not in spam).`) : [h('span', { class: 'i-err' }, `Last test failed: ${te.error}`), te.hint ? h('div', { class: 'muted' }, te.hint) : null]) : null);
-  const conn = h('div', { class: 'small', style: 'margin-top:8px' }, h('span', { class: 'muted' }, 'Checking the connection…'));
-  if (st.email && st.email !== 'outbox') api('email/check').then((r) => conn.replaceChildren(
-    r.ok ? h('span', { class: 'i-ok' }, `✓ Connected. ${r.note || ''}`) : h('span', { class: 'i-err' }, `Not working: ${r.error}`),
-    r.domains?.length ? h('div', { class: 'muted' }, `Domains: ${r.domains.map((d) => `${d.name} (${d.status.replace(/_/g, ' ')})`).join(', ')}`) : '')).catch((e) => conn.replaceChildren(h('span', { class: 'i-err' }, e.message)));
-  else conn.replaceChildren();
+  const testNote = h('div', { class: 'small', 'aria-live': 'polite' }, te ? (te.ok ? h('span', { class: 'i-ok' }, `✓ Sent ${fmt.rel(te.at)} as ${te.sentAs || te.from} to ${te.to}. Check it arrived (not in spam).`) : [h('span', { class: 'i-err' }, `Last test failed: ${te.error}`), te.hint ? h('div', { class: 'muted' }, te.hint) : null]) : null);
+  // The administrator sees the email service's own status; users see how their pitches will go out.
+  const conn = h('div', { class: 'small', style: 'margin-top:8px' });
+  if (st.email && st.email !== 'outbox' && isAdmin()) {
+    conn.replaceChildren(h('span', { class: 'muted' }, 'Checking the connection…'));
+    api('email/check').then((r) => conn.replaceChildren(
+      r.ok ? h('span', { class: 'i-ok' }, `✓ Connected. ${r.note || ''}`) : h('span', { class: 'i-err' }, `Not working: ${r.error}`),
+      r.domains?.length ? h('div', { class: 'muted' }, `Domains: ${r.domains.map((d) => `${d.name} (${d.status.replace(/_/g, ' ')})`).join(', ')}`) : '')).catch((e) => conn.replaceChildren(h('span', { class: 'i-err' }, e.message)));
+  }
+  const fromBox = h('div', { style: 'margin-top:12px' });
+  const domainBox = h('div', {});
+  const drawSending = async () => {
+    const [who, sd] = await Promise.all([api(`campaigns/${c.id}/sender`).catch(() => null), api('sending').catch(() => null)]);
+    if (!who) return;
+    const replies = st.replies?.enabled ? `Replies are logged here automatically, then forwarded to ${who.replyTo || 'you'}.` : `Replies come to ${who.replyTo || 'your sender address'}.`;
+    fromBox.replaceChildren(
+      who.mode === 'own' ? h('p', { style: 'margin:0' }, 'Pitches go out from ', h('strong', {}, who.from), `. ${replies}`)
+        : who.mode === 'via' ? h('p', { style: 'margin:0' }, 'Pitches go out as ', h('strong', {}, who.from), `, because ${who.reason}. ${replies} Verify your domain below to send as yourself.`)
+          : h('p', { class: 'i-err', style: 'margin:0' }, `Pitches can’t go out yet: ${who.reason}.`),
+      h('p', { class: 'small muted', style: 'margin:6px 0 0' }, 'Relay sends every pitch, so journalists’ own settings, limits and opt-outs always apply.'));
+    domainBox.replaceChildren(sd && !sd.owner && sd.provider === 'resend' ? sendingDomainPanel(sd, c, drawSending) : '');
+  };
+  drawSending();
   const delivery = h('section', { class: 'sec' }, h('h4', {}, '3 · Email delivery'),
-    st.email && st.email !== 'outbox'
-      ? h('p', { style: 'margin-top:12px' }, `Pitches go out through ${PROVIDER[st.email] || st.email}, from your sender address above. ${st.replies?.enabled ? `Replies go to a unique address on ${st.replies.domain} for each journalist: Relay logs and sorts them here, then forwards them to ${st.replies.forwardTo || (/^[^\s@\[]+@[^\s@]+\.[^\s@]+$/.test(c.brief.contact.email || '') ? c.brief.contact.email : 'your sender address')}.${st.replies.webhookSecret ? '' : ' (Set RESEND_WEBHOOK_SECRET to finish setup.)'}` : `Replies come to ${/^[^\s@\[]+@[^\s@]+\.[^\s@]+$/.test(c.brief.contact.email || '') ? c.brief.contact.email : 'your sender address (add a media contact email to change that)'}; log them on the Results tab, or set up automatic reply logging (see the README).`}${st.testInbox ? ' In test mode, a copy of every pitch also goes to your test inbox.' : ''}`)
-      : h('p', { style: 'margin-top:12px' }, 'No email service is connected yet, so everything goes to the outbox. Add RELAY_EMAIL_PROVIDER and its key in your Render Environment tab.'),
+    st.email && st.email !== 'outbox' ? fromBox
+      : h('p', { style: 'margin-top:12px' }, 'No email service is connected yet, so everything goes to the outbox.', isAdmin() ? ' Add RESEND_API_KEY in your Render Environment tab.' : ''),
+    domainBox,
     conn,
     st.email && st.email !== 'outbox' ? h('div', { class: 'row', style: 'margin-top:12px;gap:8px;flex-wrap:wrap' }, testTo,
       h('button', { class: 'btn ghost sm', type: 'button', onclick: (e) => busy(e.currentTarget, 'Sending…', () => api(`campaigns/${c.id}/test-email`, { method: 'POST', body: { to: testTo.value } })).then((r) => { toast(r.ok ? `Test email sent to ${r.to}` : 'Test email failed'); route(); }) }, 'Send me a test email')) : null,

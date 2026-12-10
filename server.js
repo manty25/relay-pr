@@ -36,6 +36,7 @@ import { brandName, brandText, brandSource, setBrandName, DEFAULT_BRAND, B } fro
 import { BOOT_ID, redirectFor, startCanonicalChecks } from './src/canonical.js';
 import { onboardingState, updateOnboarding } from './src/engine/onboarding.js';
 import { formatsOverview, runFormatDiscovery, formatJobStatus } from './src/engine/formats.js';
+import { sendingState, addDomain, checkDomain, removeDomain, senderFor, pitchDomain, ownerContext } from './src/distribute/sending.js';
 import { addInquiry, listInquiries, setInquiryStatus, inquiryText, TOPICS as INQUIRY_TOPICS } from './src/engine/inquiries.js';
 import { rolesAllowed, previewBrief, websiteSuggestions } from './src/engine/campaign.js';
 import { ensureOutletProfile, ensureRecentArticles, articlesFor, outletProfile, startArticleBackfill, backfillStatus, needsArticles } from './src/engine/profiles.js';
@@ -252,6 +253,15 @@ async function api(req, res, parts, url) {
   const m = req.method;
   const [, , a, b, c2, ...rest] = parts; // '', 'api', a, b, c2
   if (a === 'me' && m === 'GET') return send(res, 200, { user: auth.publicUser(req.user), accounts: auth.authRequired(), admin: !auth.authRequired() || auth.isAdmin(req.user) || req.operator, onboarding: onboardingState() });
+  // Sending from your own domain: add it (the app shows the DNS records), check it, or remove it.
+  if (a === 'sending') {
+    if (m === 'GET' && !b) return send(res, 200, { ...sendingState(), provider: emailProvider(), pitchDomain: pitchDomain(), owner: ownerContext() });
+    try {
+      if (m === 'POST' && b === 'domain') return send(res, 200, await addDomain((await readBody(req)).domain));
+      if (m === 'POST' && b === 'check') return send(res, 200, await checkDomain());
+      if (m === 'DELETE' && b === 'domain') return send(res, 200, removeDomain());
+    } catch (e) { throw new HttpError(e.status && e.status < 500 ? e.status : 502, e.message); }
+  }
   // Getting started: the checklist and which page tips you've seen.
   if (a === 'onboarding' && m === 'GET') return send(res, 200, onboardingState());
   if (a === 'onboarding' && m === 'POST') { const body = await readBody(req); return send(res, 200, updateOnboarding({ tip: body.tip, event: body.event, reset: body.reset, checklist: body.checklist })); }
@@ -511,6 +521,7 @@ async function api(req, res, parts, url) {
         return send(res, 200, r);
       }
       if (c2 === 'tailor' && m === 'GET') return send(res, 200, tailoringState(camp.id));
+      if (c2 === 'sender' && m === 'GET') return send(res, 200, senderFor(camp));
       if (c2 === 'tailor' && m === 'POST') {
         if (camp.jobs?.length) throw new HttpError(400, 'Pitches are locked once the campaign has launched.');
         const body = await readBody(req);

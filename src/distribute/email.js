@@ -8,6 +8,7 @@ import { campaignDir, writeText, audit, readJson, writeJson } from '../store.js'
 import { hash, isEmail } from '../util.js';
 import { inboundEnabled, replyAddressFor } from './inbound.js';
 import { B } from '../brand.js';
+import { senderFor } from './sending.js';
 
 const KEYS = { resend: 'RESEND_API_KEY', postmark: 'POSTMARK_TOKEN', sendgrid: 'SENDGRID_API_KEY' };
 // Which provider keys are set (names only, never values).
@@ -64,12 +65,20 @@ export async function sendEmail(campaign, message) {
 
   const brief = campaign.brief;
   const provider = emailProvider();
-  const fromAddr = brief.sender.email || process.env.RELAY_FROM_EMAIL || 'relay@localhost';
-  const from = `${brief.sender.name || brief.contact.name} <${fromAddr}>`;
+  // From: the user's own verified domain, or "Name via the app" until they've verified it (sending.js).
+  const who = senderFor(campaign);
+  const fromAddr = who.address || brief.sender.email || process.env.RELAY_FROM_EMAIL || 'relay@localhost';
+  const from = who.from || `${brief.sender.name || brief.contact.name} <${fromAddr}>`;
+  if (campaign.mode === 'live' && provider !== 'outbox' && who.mode === 'none') {
+    const record = { key, to, subject, mode: campaign.mode, provider: 'not sent', at: new Date().toISOString(), error: `No sending address: ${who.reason}.` };
+    audit({ campaignId: campaign.id, channel: 'email', mode: campaign.mode, to, subject, provider: 'not sent', error: record.error });
+    return record;
+  }
   // Replies: a per-journalist address on the reply subdomain when automatic reply logging is set up (Resend
-  // inbound); otherwise the media contact, so replies land in your inbox either way.
+  // inbound); otherwise the user's own address, so replies land in their inbox either way.
   const auto = provider === 'resend' && inboundEnabled() && message.targetId ? replyAddressFor(campaign, message.targetId) : '';
-  const base = { from, to, subject, text, replyTo: auto || (isEmail(brief.contact.email) ? brief.contact.email : undefined), listUnsubscribe: fromAddr };
+  const replyTo = auto || who.replyTo || undefined;
+  const base = { from, to, subject, text, replyTo, listUnsubscribe: replyTo || fromAddr };
   const outboxPath = path.join(campaignDir(campaign.id), 'outbox', 'email', `${String(Date.now()).slice(-9)}-${idem}.eml`);
   writeText(outboxPath, eml({ ...base, headers: { 'X-Relay-Mode': campaign.mode, 'X-Relay-Key': key } }));
 
@@ -108,21 +117,24 @@ export async function sendTestEmail(campaign, to) {
   if (provider === 'outbox') return fail('No email service is connected.', 'Add RESEND_API_KEY in your Render Environment tab (RELAY_EMAIL_PROVIDER=resend is optional), then redeploy.');
   if (!isEmail(from)) return fail('Set a sender email first.');
   if (!isEmail(to)) return fail('Enter the address to send the test to.');
+  const who = senderFor(campaign);
+  if (who.mode === 'none') return fail(`No sending address: ${who.reason}.`, `Verify ${who.domain || 'your domain'} under “Send from your own domain” on this page.`);
   const pitch = (campaign.assets?.pitches || [])[0];
   const subject = B`[Relay test] ${pitch?.subject || campaign.name}`;
-  const text = B`This is a test from Relay. It was sent through ${provider} from ${from}, exactly as pitches will be.\nCheck that it arrived in your inbox (not spam), and that replying goes to ${isEmail(b.contact.email) ? b.contact.email : from}.\n\n— Sample pitch —\n\n${pitch?.body || '(no pitch yet)'}`;
+  const replyTo = who.replyTo || from;
+  const text = B`This is a test from Relay. It was sent through ${provider} as “${who.from}”, exactly as pitches will be.\nCheck that it arrived in your inbox (not spam), and that replying goes to ${replyTo}.\n\n— Sample pitch —\n\n${pitch?.body || '(No pitch yet.)'}`;
   try {
-    await deliver(provider, { from: `${b.sender.name || b.contact.name || b.org} <${from}>`, to, subject, text, replyTo: isEmail(b.contact.email) ? b.contact.email : undefined, listUnsubscribe: from });
+    await deliver(provider, { from: who.from, to, subject, text, replyTo, listUnsubscribe: replyTo });
   } catch (e) {
     const msg = String(e.message || e);
-    const domain = from.split('@')[1];
+    const domain = who.address.split('@')[1];
     const hint = /domain|verif|not allowed|testing emails|own email/i.test(msg) ? `Verify ${domain} in ${provider} (Domains → add the DNS records it shows), wait for it to say Verified, then try again.`
       : /401|403|api key|unauthor/i.test(msg) ? `The ${provider} key was refused. Check the key in your Render Environment tab.` : '';
     audit({ campaignId: campaign.id, channel: 'email', mode: 'test-email', to, provider, error: msg });
     return fail(msg, hint);
   }
-  audit({ campaignId: campaign.id, channel: 'email', mode: 'test-email', to, provider });
-  return { ok: true, provider, from, to, at };
+  audit({ campaignId: campaign.id, channel: 'email', mode: 'test-email', to, provider, sentAs: who.from });
+  return { ok: true, provider, from, to, at, sentAs: who.from, sending: who.mode };
 }
 
 // Connection check without sending anything: is the key accepted, and which sending domains are verified?

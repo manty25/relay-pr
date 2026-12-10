@@ -43,30 +43,24 @@ function fromJournalist(j, supp) {
   };
 }
 
-// Researched journalists' addresses are Relay's: you see one once you've chosen to pitch that journalist for real,
-// i.e. approved a live campaign that includes them. Relay's own picks for a campaign you haven't approved don't
-// count, nor do test-mode campaigns (they're never sent) or the example. Live approvals are recorded, so editing
-// the list afterwards doesn't hide them again. Your own list is always yours.
-const REVEALS = () => userFile('revealed.json');
-export function recordReveals(c) {
-  if (!c || c.example || c.mode !== 'live') return;
-  const r = readJson(REVEALS(), {});
-  const at = new Date().toISOString();
-  for (const t of c.targets || []) if (t.email && !t.demo) r[String(t.email).toLowerCase()] ||= at;
-  writeJson(REVEALS(), r);
-  revealCache.key = null;
-}
+// Researched journalists' addresses are Relay's, and Relay does the sending, so users never need to see them.
+// A journalist who replies to a pitch Relay actually sent them (live) becomes your contact: their address is yours
+// from then on. A reply logged for someone never pitched doesn't count. Your own uploaded list is always yours.
 let revealCache = { key: null, set: new Set() };
 export function revealedEmails() {
-  const camps = listCampaigns().filter((s) => !s.example && s.mode === 'live' && (s.approvedAt || s.launchedAt));
+  const camps = listCampaigns().filter((s) => !s.example && s.mode === 'live' && s.launchedAt);
   const key = `${currentUser() || ''}|${camps.map((c) => `${c.id}:${c.updatedAt || c.createdAt}`).join(',')}`;
   if (revealCache.key !== key) {
     const set = new Set();
-    for (const s of camps) for (const t of loadCampaign(s.id)?.targets || []) if (t.email && !t.demo) set.add(String(t.email).toLowerCase());
+    for (const s of camps) {
+      const c = loadCampaign(s.id);
+      const byId = new Map((c?.targets || []).map((t) => [t.id, t]));
+      const pitched = new Set((c?.events || []).filter((e) => e.type === 'sent' && e.mode === 'live' && !e.error).map((e) => e.targetId));
+      for (const e of c?.events || []) if (e.type === 'reply' && !e.simulated && pitched.has(e.targetId)) { const t = byId.get(e.targetId); if (t?.email && !t.demo) set.add(String(t.email).toLowerCase()); }
+    }
     revealCache = { key, set };
   }
-  const recorded = Object.keys(readJson(REVEALS(), {}));
-  return recorded.length ? new Set([...revealCache.set, ...recorded]) : revealCache.set;
+  return revealCache.set;
 }
 // Every address that came from Relay's research (reporters and outlet desks).
 let dirCache = { v: -1, set: new Set() };

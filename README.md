@@ -137,14 +137,29 @@ CSV from the same page (a `tags` column is supported). "Remove" deletes someone 
 a researched person and blocks their address from being collected again. Over time this becomes your own
 media database organised by topic, and new campaigns on familiar topics start with a ready list.
 
-### Addresses appear when you choose to pitch someone
+### Researched addresses stay with Relay
 
-Researched journalists' addresses are part of Relay's database. Everywhere you'd see one (the Journalists page,
-search, cards, a campaign's media list, pitch previews, test outbox files and exports) it reads "Address on file
-· @outlet.com" until you approve a **live** campaign that pitches that journalist. Relay's own picks for a campaign
-you haven't approved don't count, and neither do test-mode campaigns (never sent) or the example. Once approved,
-the address stays visible to you even if you later edit the list. Addresses in your own uploaded list always show. Search doesn't match on hidden addresses, and the
-raw directory API is for the administrator (Admin → Export database has everything).
+Relay sends every pitch itself, so users never need to see a researched journalist's address. Everywhere it would
+appear (the Journalists page, search, cards, a campaign's media list, pitch previews, outbox files and exports) it
+reads "Address on file · @outlet.com". A journalist who **replies** to a pitch Relay actually sent them in a live
+campaign becomes the user's contact, and their address shows from then on. A reply logged for someone never
+pitched doesn't count, and neither do test campaigns or the example. Addresses in a user's own uploaded list
+always show. The raw directory is for the administrator (Admin → Export database).
+
+### Who pitches come from
+
+Relay always does the sending, so journalists' own settings, limits and opt-outs apply to every pitch. The From
+line is the user's:
+
+- **Their own domain:** on a campaign's Launch tab, *Send from your own domain* adds it to Relay's Resend account
+  and shows the three DNS records to add; *Check now* verifies it. Then any address at that domain works as a
+  sender. One account per domain, so nobody can send as someone else's domain.
+- **Until then:** "Jane Smith via Relay <jane.smith@pitch.yourdomain.com>", with replies going to the user. This
+  needs a sending domain for Relay itself, verified in Resend: set `RELAY_PITCH_DOMAIN` (or it uses the domain of
+  `RELAY_AUTH_FROM`). Without one, users who haven't verified their own domain can't send, and are told why.
+- **The administrator** keeps sending from any domain verified in the Resend account, as before.
+
+Adding domains from the app needs a Resend key with full access (a "sending access" key can only send).
 
 ### Address formats (Admin → Addresses)
 
