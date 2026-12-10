@@ -254,6 +254,11 @@ function peopleByOutlet() {
 
 // Top outlets that still need reporters on the sector: Relay knows fewer than 3 there who cover it.
 // Highest-ranked first, taking turns across sectors so every sector gains a little each day.
+// An outlet that gave no reporters in two sectors (paywall, bot blocking) is left alone for a month, so the daily
+// slots go to outlets Relay can read.
+const UNREADABLE_DAYS = 30;
+const unreadable = (m, domain, now = Date.now()) => { const u = m.unreadable?.[domain]; return Boolean(u && u.misses >= 2 && (now - new Date(u.at).getTime()) / DAY < UNREADABLE_DAYS); };
+
 export function researchQueue({ max = 40, minPerSector = 3, now = Date.now() } = {}) {
   const m = loadMediaMap();
   const people = peopleByOutlet();
@@ -263,7 +268,7 @@ export function researchQueue({ max = 40, minPerSector = 3, now = Date.now() } =
     const tried = m.tried?.[cat.id] || {};
     const outlets = (m.sectors[cat.id]?.[zone]?.outlets || []).filter((o) => o.status === 'confirmed')
       .map((o, i) => ({ cat, zone, domain: o.domain, name: o.name, type: o.type, rank: i + 1, have: people.get(o.domain)?.beats[cat.id] || 0 }))
-      .filter((o) => o.rank <= 20 && o.have < minPerSector && !(tried[o.domain] && (now - new Date(tried[o.domain]).getTime()) / DAY < 14));
+      .filter((o) => o.rank <= 20 && o.have < minPerSector && !(tried[o.domain] && (now - new Date(tried[o.domain]).getTime()) / DAY < 14) && !unreadable(m, o.domain, now));
     if (outlets.length) lists.push(outlets);
   }
   const queue = [];
@@ -293,8 +298,13 @@ export async function researchTopOutlets({ max = Number(process.env.RELAY_TOPOUT
     for (const items of groups.values()) {
       for (let i = 0; i < items.length; i += RESEARCH.outletsPerCampaign) {
         if (Date.now() > deadline) break;
-        const batch = items.slice(i, i + RESEARCH.outletsPerCampaign);
+        const slice = items.slice(i, i + RESEARCH.outletsPerCampaign);
+        const before = loadMediaMap();
+        const batch = slice.filter((o) => !unreadable(before, o.domain)); // found unreadable earlier in this run
+        if (!batch.length) { rjob.done += slice.length; continue; }
         const { cat, zone } = batch[0];
+        const got = new Map(batch.map((o) => [o.domain, 0]));
+        let read = false;
         rjob.current = `${cat.label} (${zone.toUpperCase()})`;
         const terms = [...cat.phrases, ...(zone === 'eu' ? Object.values(harvest.phrases?.[cat.id] || {}).flat() : [])];
         try {
@@ -309,14 +319,24 @@ export async function researchTopOutlets({ max = Number(process.env.RELAY_TOPOUT
             if (ev) { j.coverage ||= {}; if (!j.coverage[cat.id] || j.coverage[cat.id].date < ev.date) j.coverage[cat.id] = { title: ev.title, url: ev.url, date: ev.date, checkedAt: new Date().toISOString() }; }
           }
           saveJournalists(list);
+          for (const f of research.journalists) { const d = registrable(f.domain || ''); if (got.has(d)) got.set(d, got.get(d) + 1); }
+          read = true;
           rjob.found += research.journalists.length;
           rjob.log.push(...research.log.map((l) => `${cat.label} (${zone.toUpperCase()}) · ${l}`));
         } catch (e) { console.error('top outlet research', cat.id, e.message); }
         const m = loadMediaMap();
         m.tried ||= {}; // (replaces m.researched: outlets read before news sitemaps are read again)
         m.tried[cat.id] = { ...(m.tried[cat.id] || {}), ...Object.fromEntries(batch.map((o) => [o.domain, new Date().toISOString()])) };
+        if (read) {
+          m.unreadable ||= {};
+          for (const [d, n] of got) {
+            const u = m.unreadable[d];
+            if (n) delete m.unreadable[d];
+            else m.unreadable[d] = { misses: (u && (Date.now() - new Date(u.at).getTime()) / DAY < UNREADABLE_DAYS ? u.misses : 0) + 1, at: new Date().toISOString() };
+          }
+        }
         saveMediaMap(m);
-        rjob.done += batch.length;
+        rjob.done += slice.length;
       }
     }
   } finally {

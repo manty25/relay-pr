@@ -205,3 +205,18 @@ test('top outlet research reads the news sitemap; at a trade title every story c
   assert.deepEqual((await run(false)).journalists.map((j) => j.name), ['Ana Payne'], 'a general title: only stories on the sector');
   assert.deepEqual((await run(true)).journalists.map((j) => j.name).sort(), ['Ana Payne', 'Bo Cardwell', 'Cy Rain'], 'a trade title: every recent story');
 });
+
+test('an outlet that gives no reporters in two sectors is left alone for a month', async () => {
+  const { writeJson, globalFile } = await import('../src/store.js');
+  const m = M.loadMediaMap();
+  const walled = { domain: 'walledpaper.com', name: 'Walled Paper', type: 'national', claudeRank: 1, articles: 5, sample: [], score: 90 };
+  for (const zone of ['us', 'eu']) m.sectors.finance[zone].outlets.unshift({ ...walled });
+  writeJson(globalFile('directory/mediamap.json'), { ...m, tried: {} });
+  assert.equal(M.researchQueue().filter((q) => q.domain === 'walledpaper.com').length, 2, 'queued for the US and the EU list');
+  await M.researchTopOutlets({ fetchImpl: fakeFetch, delayMs: 0, minutes: 2 });
+  const after = M.loadMediaMap();
+  assert.equal(after.unreadable['walledpaper.com'].misses, 2);
+  writeJson(globalFile('directory/mediamap.json'), { ...after, tried: {} });
+  assert.ok(!M.researchQueue().some((q) => q.domain === 'walledpaper.com'), 'skipped even once the two-week wait is over');
+  assert.ok(M.researchQueue().some((q) => q.domain === 'bigfinancenews.com'), 'outlets that gave reporters stay in turn');
+});
