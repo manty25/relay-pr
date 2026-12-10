@@ -260,9 +260,9 @@ export function researchQueue({ max = 40, minPerSector = 3, now = Date.now() } =
   const cats = categories();
   const lists = [];
   for (const cat of cats) for (const zone of ['us', 'eu']) {
-    const tried = m.researched?.[cat.id] || {};
+    const tried = m.tried?.[cat.id] || {};
     const outlets = (m.sectors[cat.id]?.[zone]?.outlets || []).filter((o) => o.status === 'confirmed')
-      .map((o, i) => ({ cat, zone, domain: o.domain, name: o.name, rank: i + 1, have: people.get(o.domain)?.beats[cat.id] || 0 }))
+      .map((o, i) => ({ cat, zone, domain: o.domain, name: o.name, type: o.type, rank: i + 1, have: people.get(o.domain)?.beats[cat.id] || 0 }))
       .filter((o) => o.rank <= 20 && o.have < minPerSector && !(tried[o.domain] && (now - new Date(tried[o.domain]).getTime()) / DAY < 14));
     if (outlets.length) lists.push(outlets);
   }
@@ -271,9 +271,13 @@ export function researchQueue({ max = 40, minPerSector = 3, now = Date.now() } =
   return queue;
 }
 
-const RESEARCH = { journalistsPerCampaign: 30, pagesPerCampaign: 60, outletsPerCampaign: 4, contactPages: 2 };
-const rjob = { running: false, done: 0, total: 0, current: '', found: 0, startedAt: '', finishedAt: '' };
-export const topResearchStatus = () => ({ ...rjob });
+const RESEARCH = { journalistsPerCampaign: 30, pagesPerCampaign: 120, outletsPerCampaign: 4, contactPages: 2 };
+// Up to 8 recent sector stories per outlet, from its feed and its news sitemap. Everything a trade or specialist title
+// (or newsletter) runs counts as on the sector.
+const OUTLET_READ = { sitemaps: true, maxArticles: 8 };
+const ON_SECTOR_TYPES = new Set(['trade', 'specialist', 'newsletter']);
+const rjob = { running: false, done: 0, total: 0, current: '', found: 0, startedAt: '', finishedAt: '', log: [] };
+export const topResearchStatus = () => ({ ...rjob, log: rjob.log.slice(-60) });
 
 // Reads the top outlets' recent sector coverage and adds the reporters behind it (with the article as evidence).
 export async function researchTopOutlets({ max = Number(process.env.RELAY_TOPOUTLETS_DAILY || 40), minutes = 30, fetchImpl, delayMs } = {}) {
@@ -281,7 +285,7 @@ export async function researchTopOutlets({ max = Number(process.env.RELAY_TOPOUT
   const deadline = Date.now() + minutes * 60000;
   const queue = researchQueue({ max });
   const harvest = loadHarvest();
-  Object.assign(rjob, { running: true, done: 0, total: queue.length, current: '', found: 0, startedAt: new Date().toISOString(), finishedAt: '' });
+  Object.assign(rjob, { running: true, done: 0, total: queue.length, current: '', found: 0, startedAt: new Date().toISOString(), finishedAt: '', log: [] });
   try {
     // Outlets of one sector and region go together (one research pass, up to 4 outlets).
     const groups = new Map();
@@ -294,7 +298,7 @@ export async function researchTopOutlets({ max = Number(process.env.RELAY_TOPOUT
         rjob.current = `${cat.label} (${zone.toUpperCase()})`;
         const terms = [...cat.phrases, ...(zone === 'eu' ? Object.values(harvest.phrases?.[cat.id] || {}).flat() : [])];
         try {
-          const research = await researchJournalists({ brief: {}, cls: {}, discovery: { articles: [], query: { terms } }, targets: batch.map((o) => ({ domain: o.domain, outlet: o.name, source: 'mediamap' })), plan: { research: RESEARCH }, fetchImpl, delayMs });
+          const research = await researchJournalists({ brief: {}, cls: {}, discovery: { articles: [], query: { terms } }, targets: batch.map((o) => ({ domain: o.domain, outlet: o.name, source: 'mediamap', anyTopic: ON_SECTOR_TYPES.has(o.type) })), plan: { research: RESEARCH }, fetchImpl, delayMs, options: OUTLET_READ });
           mergeResearch(research, { beats: [cat.id], region: zone, terms: cat.phrases });
           const list = loadJournalists();
           for (const f of research.journalists) {
@@ -306,10 +310,11 @@ export async function researchTopOutlets({ max = Number(process.env.RELAY_TOPOUT
           }
           saveJournalists(list);
           rjob.found += research.journalists.length;
+          rjob.log.push(...research.log.map((l) => `${cat.label} (${zone.toUpperCase()}) · ${l}`));
         } catch (e) { console.error('top outlet research', cat.id, e.message); }
         const m = loadMediaMap();
-        m.researched ||= {};
-        m.researched[cat.id] = { ...(m.researched[cat.id] || {}), ...Object.fromEntries(batch.map((o) => [o.domain, new Date().toISOString()])) };
+        m.tried ||= {}; // (replaces m.researched: outlets read before news sitemaps are read again)
+        m.tried[cat.id] = { ...(m.tried[cat.id] || {}), ...Object.fromEntries(batch.map((o) => [o.domain, new Date().toISOString()])) };
         saveMediaMap(m);
         rjob.done += batch.length;
       }

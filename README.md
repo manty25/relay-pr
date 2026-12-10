@@ -294,7 +294,8 @@ EU list can be narrowed to one country. The map is stored in `directory/mediamap
 - refreshes the 5 sectors mapped longest ago (`RELAY_MEDIAMAP_DAILY`), so each sector is renewed about weekly;
 - reads the recent sector stories of top-20 outlets where it knows fewer than 3 reporters on the sector, adding the
   reporters with the story as evidence (`RELAY_TOPOUTLETS_DAILY`, default 40 outlets, at most 30 minutes; an
-  outlet is retried after 14 days).
+  outlet is retried after 14 days). Up to 8 stories per outlet come from its feed and its news sitemap; at a trade
+  or specialist title (or newsletter) every recent story counts as on the sector.
 
 **In campaigns**, reporters at a top outlet for the story's sector rank a little higher. The reason line shows
 "top US outlet for cybersecurity (#3)".

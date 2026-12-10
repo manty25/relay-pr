@@ -139,7 +139,7 @@ export function parseRobots(txt) {
 
 export class PoliteFetcher {
   constructor({ fetchImpl = globalThis.fetch, delayMs = Number(process.env.RELAY_RESEARCH_DELAY_MS ?? 1000), budget = 40 } = {}) {
-    Object.assign(this, { fetchImpl, delayMs, budget, used: 0, robots: new Map(), last: new Map(), blocked: 0, errors: 0 });
+    Object.assign(this, { fetchImpl, delayMs, budget, used: 0, robots: new Map(), sitemaps: new Map(), last: new Map(), blocked: 0, errors: 0 });
   }
   async raw(url) {
     const ctl = new AbortController();
@@ -167,9 +167,15 @@ export class PoliteFetcher {
   }
   async allowed(url) {
     const u = new URL(url);
-    if (!this.robots.has(u.origin)) this.robots.set(u.origin, parseRobots(await this.raw(`${u.origin}/robots.txt`)));
+    if (!this.robots.has(u.origin)) {
+      const txt = await this.raw(`${u.origin}/robots.txt`);
+      this.robots.set(u.origin, parseRobots(txt));
+      this.sitemaps.set(u.origin, [...String(txt || '').matchAll(/^\s*sitemap:\s*(\S+)/gim)].map((m) => m[1]));
+    }
     return this.robots.get(u.origin)(u.pathname + u.search);
   }
+  // Sitemaps the site lists in its robots.txt.
+  async listedSitemaps(origin) { await this.allowed(`${origin}/`); return this.sitemaps.get(origin) || []; }
   async get(url) {
     if (this.used >= this.budget) return null;
     let u;
@@ -197,6 +203,36 @@ export function parseFeed(xml, base) {
     items.push({ title: stripTags(tag(b, 'title')), url, date: date && !isNaN(new Date(date)) ? new Date(date).toISOString().slice(0, 10) : '', creator: stripTags(tag(b, 'dc:creator') || tag(b, 'author').replace(/<email>[\s\S]*?<\/email>/i, '')), description: stripTags(tag(b, 'description') || tag(b, 'summary')).slice(0, 400) });
   }
   return items;
+}
+
+// A news sitemap (the list of an outlet's latest articles kept for search engines): real URLs, titles and dates.
+// Taken from robots.txt, or the usual addresses; a sitemap index is followed to its first news sitemap.
+const NEWS_SITEMAP_PATHS = ['/news-sitemap.xml', '/sitemap_news.xml', '/sitemap-news.xml'];
+export function parseNewsSitemap(xml) {
+  const items = [];
+  for (const m of String(xml || '').matchAll(/<url>([\s\S]*?)<\/url>/gi)) {
+    const b = m[1];
+    const url = decodeEntities((b.match(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)/i) || [])[1] || '');
+    const title = stripTags(((b.match(/<news:title>([\s\S]*?)<\/news:title>/i) || [])[1] || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1'));
+    const d = (b.match(/<news:publication_date>\s*([^<\s]+)/i) || b.match(/<lastmod>\s*([^<\s]+)/i) || [])[1];
+    if (/^https?:/.test(url) && title) items.push({ title, url, date: d && !isNaN(new Date(d)) ? new Date(d).toISOString().slice(0, 10) : '' });
+  }
+  return items;
+}
+export async function newsSitemapItems(domain, fetcher) {
+  const origin = `https://${domain}`;
+  const listed = (await fetcher.listedSitemaps?.(origin) || []).filter((u) => /news/i.test(u));
+  for (const u of [...new Set([...listed, ...NEWS_SITEMAP_PATHS.map((p) => origin + p)])].slice(0, 3)) {
+    let xml = await fetcher.get(u);
+    if (xml && /<sitemapindex/i.test(xml)) {
+      const subs = [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)].map((x) => decodeEntities(x[1]));
+      const sub = subs.find((x) => /news/i.test(x)) || subs[0];
+      xml = sub ? await fetcher.get(sub) : '';
+    }
+    const items = parseNewsSitemap(xml);
+    if (items.length) return items;
+  }
+  return [];
 }
 
 export function feedUrls(html, base) {
@@ -299,7 +335,8 @@ export const matchesTopic = (item, terms, place) => {
 
 // ctx.anyTopic: take the outlet's newest stories whatever they cover (to find who writes there at all).
 export async function researchOutlet(o, ctx, fetcher) {
-  const { terms, place, plan, articles: indexArticles, log, anyTopic = false, maxArticles = 3 } = ctx;
+  const { terms, place, plan, articles: indexArticles, log, maxArticles = 3, sitemaps = false } = ctx;
+  const anyTopic = Boolean(ctx.anyTopic || o.anyTopic); // e.g. a trade title: everything it runs is on the sector
   const origin = `https://${o.domain}`;
   const home = await fetcher.get(origin + '/');
   let headlines = [];
@@ -314,6 +351,11 @@ export async function researchOutlet(o, ctx, fetcher) {
       cands.push(...items.filter((i) => anyTopic || matchesTopic(i, terms, place)));
       break;
     }
+  }
+  // Not enough from the feed: the outlet's news sitemap (for top outlets, where the feed rarely has the sector).
+  if (sitemaps && cands.length < maxArticles) {
+    const items = await newsSitemapItems(o.domain, fetcher);
+    cands.push(...items.filter((i) => sameSite(domainOf(i.url), o.domain) && (anyTopic || matchesTopic(i, terms, place))));
   }
   // No feed: the newest article links on the home page.
   if (anyTopic && !cands.length && home) cands.push(...articleLinks(home, origin + '/', o.domain, maxArticles + 2));
@@ -368,7 +410,7 @@ const e2d = (e) => e.split('@')[1] || '';
 const score = (u) => (/tips?|contact/i.test(u) ? 3 : /masthead|staff|team|people/i.test(u) ? 2 : 1);
 
 // Runs research for a campaign. `targets` and `discovery` come from the campaign; returns findings + stats.
-export async function researchJournalists({ brief, cls, discovery, targets = [], plan, fetchImpl, delayMs, onProgress = () => {} }) {
+export async function researchJournalists({ brief, cls, discovery, targets = [], plan, fetchImpl, delayMs, onProgress = () => {}, options = {} }) {
   const t0 = Date.now();
   const fetcher = new PoliteFetcher({ fetchImpl, delayMs, budget: plan.research.pagesPerCampaign });
   const terms = discovery?.query?.terms || [];
@@ -376,10 +418,10 @@ export async function researchJournalists({ brief, cls, discovery, targets = [],
   const outlets = [];
   for (const t of targets) {
     if (t.source === 'import' || !t.domain || t.domain.includes('/') || /\.(example|test)$/.test(t.domain)) continue;
-    if (!outlets.some((o) => sameSite(o.domain, t.domain))) outlets.push({ domain: t.domain.replace(/^www\./, ''), name: t.outlet });
+    if (!outlets.some((o) => sameSite(o.domain, t.domain))) outlets.push({ domain: t.domain.replace(/^www\./, ''), name: t.outlet, anyTopic: Boolean(t.anyTopic) });
     if (outlets.length >= plan.research.outletsPerCampaign) break;
   }
-  const ctx = { terms, place, plan, articles: discovery?.articles || discovery?.sample || [], log: [] };
+  const ctx = { terms, place, plan, articles: discovery?.articles || discovery?.sample || [], log: [], ...options };
   const journalists = [];
   const outletResults = [];
   let done = 0;

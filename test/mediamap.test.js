@@ -189,3 +189,19 @@ test('a failed proposal call is tried again', async () => {
   assert.equal(calls, 2);
   assert.ok(out.some((o) => o.domain === 'ledgerdaily.com' && o.claudeRank === 1));
 });
+
+test('top outlet research reads the news sitemap; at a trade title every story counts', async () => {
+  const { researchJournalists } = await import('../src/engine/research.js');
+  const pageFor = (author) => page(author, author.toLowerCase().replace(/\s+/g, '-'));
+  const story = (path, title) => `<url><loc>https://www.tradepost.com${path}</loc><news:news><news:publication_date>${today}T07:00:00Z</news:publication_date><news:title><![CDATA[${title}]]></news:title></news:news></url>`;
+  const site = {
+    'https://tradepost.com/robots.txt': 'User-agent: *\nAllow: /\nSitemap: https://www.tradepost.com/news-sitemap.xml',
+    'https://tradepost.com/': '<html><body>no feed here</body></html>',
+    'https://www.tradepost.com/news-sitemap.xml': `<urlset>${story('/a1', 'Payments firms cut fees')}${story('/a2', 'Card networks face new rules')}${story('/a3', 'Weather delays the trade fair')}</urlset>`,
+    'https://www.tradepost.com/a1': pageFor('Ana Payne'), 'https://www.tradepost.com/a2': pageFor('Bo Cardwell'), 'https://www.tradepost.com/a3': pageFor('Cy Rain'),
+  };
+  const fetchImpl = async (url) => { const b = site[String(url)]; return b ? new Response(b, { headers: { 'content-type': String(url).endsWith('.txt') ? 'text/plain' : 'text/html' } }) : new Response('', { status: 404 }); };
+  const run = (anyTopic) => researchJournalists({ brief: {}, cls: {}, discovery: { articles: [], query: { terms: ['payments'] } }, targets: [{ domain: 'tradepost.com', outlet: 'Trade Post', anyTopic }], plan: { research: { journalistsPerCampaign: 30, pagesPerCampaign: 60, outletsPerCampaign: 4, contactPages: 2 } }, fetchImpl, delayMs: 0, options: { sitemaps: true, maxArticles: 8 } });
+  assert.deepEqual((await run(false)).journalists.map((j) => j.name), ['Ana Payne'], 'a general title: only stories on the sector');
+  assert.deepEqual((await run(true)).journalists.map((j) => j.name).sort(), ['Ana Payne', 'Bo Cardwell', 'Cy Rain'], 'a trade title: every recent story');
+});
