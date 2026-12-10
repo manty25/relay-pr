@@ -36,6 +36,7 @@ import { brandName, brandText, brandSource, setBrandName, DEFAULT_BRAND, B } fro
 import { BOOT_ID, redirectFor, startCanonicalChecks } from './src/canonical.js';
 import { onboardingState, updateOnboarding } from './src/engine/onboarding.js';
 import { formatsOverview, runFormatDiscovery, formatJobStatus } from './src/engine/formats.js';
+import { runVerification, verificationSummary, verifierCredits, verifierEnabled, verifyJobStatus } from './src/engine/verify.js';
 import { sendingState, addDomain, checkDomain, removeDomain, senderFor, pitchDomain, ownerContext } from './src/distribute/sending.js';
 import { addInquiry, listInquiries, setInquiryStatus, inquiryText, TOPICS as INQUIRY_TOPICS } from './src/engine/inquiries.js';
 import { rolesAllowed, previewBrief, websiteSuggestions } from './src/engine/campaign.js';
@@ -328,11 +329,18 @@ async function api(req, res, parts, url) {
     if (b === 'system') return send(res, 200, systemOverview());
     if (b === 'database.csv') return send(res, 200, directoryCsv(searchDirectory({ limit: Infinity }).rows), TYPES['.csv']);
     if (b === 'formats') return send(res, 200, formatsOverview());
+    if (b === 'verify') return send(res, 200, { ...verificationSummary(), credits: await verifierCredits() });
     if (b === 'brand') return send(res, 200, { name: brandName(), source: brandSource(), default: DEFAULT_BRAND, env: process.env.RELAY_BRAND_NAME || '' });
     if (b === 'inquiries') return send(res, 200, { rows: listInquiries(), topics: INQUIRY_TOPICS, inbox: auth.inquiryInbox(), emailOn: auth.emailConfigured() });
   }
   // The product name everywhere: pages, emails, the footer on pitches. Empty goes back to RELAY_BRAND_NAME or the default.
   // Address formats: read outlets' own pages in the background (about 50 minutes at most per run).
+  // Verification: check likely addresses (Bouncer), up to RELAY_VERIFY_MAX checks per run (default 1,500).
+  if (a === 'admin' && m === 'POST' && b === 'verify' && c2 === 'run') {
+    if (!verifierEnabled()) throw new HttpError(400, 'Add BOUNCER_API_KEY in your Render Environment tab first.');
+    if (!verifyJobStatus().running) runVerification().catch((e) => console.error('verify', e.message));
+    return send(res, 202, verifyJobStatus());
+  }
   if (a === 'admin' && m === 'POST' && b === 'formats' && c2 === 'run') {
     if (process.env.RELAY_OFFLINE === '1') throw new HttpError(400, 'Reading outlets needs internet access (RELAY_OFFLINE is set).');
     if (!formatJobStatus().running) runFormatDiscovery().catch((e) => console.error('formats', e.message));

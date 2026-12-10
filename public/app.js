@@ -1625,11 +1625,24 @@ async function adminUsersView() {
 // not yet verified), or none yet; and the outlets where the most are missing.
 const CONF = { confirmed: ['Confirmed', 'ok'], single: ['One example', ''], mixed: ['Unclear', 'warn'], none: ['Not found yet', ''] };
 async function adminAddressesView() {
-  const d = await api('admin/formats');
+  const [d, v] = await Promise.all([api('admin/formats'), api('admin/verify').catch(() => null)]);
   const c = d.counts, total = c.journalists || 1;
   const share = (n) => `${Math.round((n / total) * 100)}%`;
-  const parts = [['Address on file', c.withAddress, 'var(--ok)'], ['Likely: format confirmed', c.likelyConfirmed, 'var(--acc)'], ['Likely: one example', c.likelySingle, 'color-mix(in srgb, var(--acc) 45%, var(--sunk))'], ['No format yet', c.noFormat, 'var(--sunk)']];
+  const parts = [['Published by the outlet', c.withAddress - c.verifiedByCheck, 'var(--ok)'], ['Verified by a check', c.verifiedByCheck, 'color-mix(in srgb, var(--ok) 55%, var(--card))'],
+    ['Likely: domain accepts all mail', c.likelyAcceptAll, 'var(--acc)'], ['Likely: waiting for a check', c.likelyConfirmed + c.likelySingle, 'color-mix(in srgb, var(--acc) 45%, var(--sunk))'], ['No format yet', c.noFormat, 'var(--sunk)']];
   const j = d.job;
+  const vj = v?.job || {};
+  const runVerify = (btn) => busy(btn, 'Starting…', () => api('admin/verify/run', { method: 'POST', body: {} })).then(() => { toast('Checking likely addresses'); setTimeout(() => viewAdmin('addresses'), 1500); });
+  if (vj.running) setTimeout(() => { if (state.view === 'admin' && location.hash.startsWith('#/admin/addresses') && !document.querySelector('.admin input:focus')) viewAdmin('addresses'); }, 5000);
+  const verifyBox = h('section', { class: 'sec' }, h('h4', {}, 'Checking likely addresses', h('span', {}, !v?.enabled ? 'not connected' : v.credits?.credits >= 0 ? `${n0(v.credits.credits)} credits left` : v.credits?.error || '')),
+    !v?.enabled ? h('p', { class: 'small muted', style: 'margin:12px 0 0' }, 'Add BOUNCER_API_KEY in Render → Environment to check likely addresses before anything is sent to them.')
+      : vj.running ? h('div', { style: 'margin-top:12px' }, h('p', { class: 'small', style: 'margin:0' }, `Checking ${vj.current || '…'} · ${n0(vj.checks)} checks so far: ${n0(vj.valid)} confirmed, ${n0(vj.acceptAll)} on domains that accept all mail, ${n0(vj.invalid)} wrong guesses, ${n0(vj.formatsFound)} new outlet formats.`))
+        : h('div', { style: 'margin-top:12px' },
+          h('div', { class: 'row', style: 'gap:12px;align-items:center' }, h('button', { class: 'btn pri sm', type: 'button', onclick: (e) => runVerify(e.currentTarget) }, 'Check likely addresses'),
+            h('span', { class: 'small muted' }, `Up to 1,500 checks a run, outlets with the most missing first; it also runs daily (300 checks). ${n0(v.checked)} addresses checked so far: ${n0(v.valid)} confirmed, ${n0(v.acceptAll)} accept-all, ${n0(v.invalid)} wrong.`)),
+          vj.stopped ? h('p', { class: 'small i-err', style: 'margin:8px 0 0' }, `Last run stopped: ${vj.stopped}`) : null,
+          v.runs?.[0] ? h('p', { class: 'small muted', style: 'margin:8px 0 0' }, `Last run ${fmt.rel(v.runs[0].finishedAt)}: ${n0(v.runs[0].checks)} checks, ${n0(v.runs[0].valid)} confirmed${v.runs[0].stopped ? ` · stopped: ${v.runs[0].stopped}` : ''}.`) : null),
+    h('p', { class: 'small muted', style: 'margin:10px 0 0;max-width:80ch' }, 'A confirmed address becomes a real one Relay can send to. Where an outlet’s format is unknown, a few common formats are tried for one or two journalists there; the one that’s confirmed becomes the outlet’s format. Domains that accept all mail can’t be checked, so those addresses stay likely and aren’t sent to yet.'));
   const run = (btn) => busy(btn, 'Starting…', () => api('admin/formats/run', { method: 'POST', body: {} })).then(() => { toast('Reading outlets’ pages for their address formats'); setTimeout(() => viewAdmin('addresses'), 1500); });
   if (j.running) setTimeout(() => { if (state.view === 'admin' && location.hash.startsWith('#/admin/addresses') && !document.querySelector('.admin input:focus')) viewAdmin('addresses'); }, 5000);
   return h('div', { class: 'stack', style: 'gap:18px' },
@@ -1637,6 +1650,7 @@ async function adminAddressesView() {
     h('section', { class: 'sec' }, h('h4', {}, 'Journalists by address status', h('span', {}, `${n0(c.journalists)} journalists`)),
       h('div', { class: 'stackbar', role: 'img', 'aria-label': parts.map(([l, n]) => `${l}: ${n}`).join(', ') }, ...parts.filter(([, n]) => n > 0).map(([l, n, col]) => h('span', { style: `width:${(n / total) * 100}%;background:${col}`, title: `${l}: ${n0(n)} (${share(n)})` }))),
       h('ul', { class: 'stacklegend' }, ...parts.map(([l, n, col]) => h('li', {}, h('i', { style: `background:${col}` }), h('span', {}, l), h('b', {}, n0(n)), h('span', { class: 'muted' }, share(n)))))),
+    verifyBox,
     h('section', { class: 'sec' }, h('h4', {}, 'Reading outlets’ pages', h('span', {}, j.running ? `${n0(j.done)} of ${n0(j.total)} outlets` : d.runs[0] ? `last run ${fmt.rel(d.runs[0].finishedAt)}` : 'not run yet')),
       j.running ? h('div', { style: 'margin-top:12px' }, h('div', { class: 'meter' }, h('span', { style: `width:${j.total ? Math.round((j.done / j.total) * 100) : 2}%` })),
         h('p', { class: 'small muted', style: 'margin:8px 0 0' }, `Now reading ${j.current || '…'} · ${n0(j.outletsWithFormat)} outlets gained a format · ${n0(j.published)} published addresses found for our journalists. Runs at most 50 minutes; run it again to continue.`))

@@ -179,6 +179,22 @@ An outlet's format is *confirmed* when two or more people's addresses agree. Lik
 users or sent to until a verification service confirms them. The crawl runs from Admin → Addresses (up to 50
 minutes a run, politely, respecting robots.txt) and for 30 minutes after each daily research run.
 
+### Checking likely addresses (Bouncer)
+
+With `BOUNCER_API_KEY` set, Admin → Addresses → *Check likely addresses* checks each likely address with Bouncer
+(up to `RELAY_VERIFY_MAX`, default 1,500 checks a run; 300 more run daily after research, `RELAY_VERIFY_DAILY`):
+
+- **Deliverable** on a domain that doesn't accept all mail: it becomes a real, verified address Relay sends to.
+  The journalist's page and the pitch footer say how it was found ("worked out from your outlet's address format
+  and confirmed with a verification service").
+- **Outlets whose examples disagree:** their top formats are tried in turn until one is confirmed.
+- **Outlets with no known format:** the four common formats are tried for one or two journalists there; the one
+  confirmed becomes the outlet's format for everyone else.
+- **Domains that accept all mail** can't be checked: addresses there stay *likely* and aren't sent to yet.
+
+Every result is cached, so no address is checked (or paid for) twice. Runs stop cleanly at their limit or when
+credits run out, and the Admin view shows the remaining credits.
+
 ### Journalist cards: who to pitch
 
 Click any journalist's name, in a campaign's Media list, on the Journalists page or via "Details" in Add

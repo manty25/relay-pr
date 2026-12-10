@@ -16,6 +16,7 @@ import { findOutlet } from './targeting.js';
 import { CATEGORIES } from '../knowledge/topics.js';
 import { readJson, writeJson, globalFile } from '../store.js';
 import { runFormatDiscovery } from './formats.js';
+import { runVerification } from './verify.js';
 
 export const WINDOW_DAYS = 730;
 export const target = () => Math.max(1, Number(process.env.RELAY_HARVEST_TARGET || 25));
@@ -298,7 +299,7 @@ export function startHarvestScheduler({ translate } = {}) {
     const st = loadState();
     const now = new Date();
     if (!harvestRunning() && st.lastRunDate !== now.toISOString().slice(0, 10) && now.getUTCHours() >= harvestHour() && !(st.backoffUntil && new Date(st.backoffUntil) > now)) {
-      runHarvest({ translate }).then(() => runFormatDiscovery({ minutes: 30 })).catch((e) => console.error('daily research', e.message));
+      runHarvest({ translate }).then(() => runFormatDiscovery({ minutes: 30 })).then(() => runVerification({ maxChecks: Number(process.env.RELAY_VERIFY_DAILY || 300) })).catch((e) => console.error('daily research', e.message));
     }
   };
   setTimeout(tick, 60000);

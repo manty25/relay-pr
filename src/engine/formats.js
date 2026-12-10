@@ -13,7 +13,7 @@ import { PoliteFetcher, emailsIn, links, stripTags, registrable } from './resear
 
 const FILE = () => globalFile('directory/formats.json');
 export const loadFormats = () => readJson(FILE(), { outlets: {}, runs: [] });
-const saveFormats = (f) => writeJson(FILE(), f);
+export const saveFormats = (f) => writeJson(FILE(), f);
 
 // ---------------------------------------------------------------- names and formats
 
@@ -121,6 +121,13 @@ export function learnFromKnown(f = loadFormats()) {
   }
   for (const rec of Object.values(f.outlets)) summarise(rec);
   return f;
+}
+
+// A verification service confirmed this journalist's address: it counts as evidence for the outlet's format.
+export function recordVerified(f, site, j, address) {
+  const rec = (f.outlets[site] ||= { site, outlet: j.outlet, evidence: [] });
+  addEvidence(rec, { name: j.name, email: address, source: 'verified', known: true });
+  return summarise(rec);
 }
 
 // ---------------------------------------------------------------- pass 2: the outlet's own pages
@@ -286,12 +293,13 @@ export function formatsOverview({ top = 40 } = {}) {
   const f = learnFromKnown(loadFormats()); // pass 1 is quick: always current, even before a crawl
   const supp = loadSuppression();
   const js = loadJournalists();
-  const counts = { journalists: js.length, withAddress: 0, likelyConfirmed: 0, likelySingle: 0, noFormat: 0 };
+  const counts = { journalists: js.length, withAddress: 0, verifiedByCheck: 0, likelyAcceptAll: 0, likelyConfirmed: 0, likelySingle: 0, noFormat: 0 };
   const perOutlet = new Map();
   for (const j of js) {
-    if (usableEmail(j, supp)) { counts.withAddress++; continue; }
+    const u = usableEmail(j, supp);
+    if (u) { counts.withAddress++; if (u.provider === 'verified') counts.verifiedByCheck++; continue; }
     const l = likelyAddress(j, f);
-    if (l?.confidence === 'confirmed') counts.likelyConfirmed++; else if (l) counts.likelySingle++; else counts.noFormat++;
+    if (j.likely) counts.likelyAcceptAll++; else if (l?.confidence === 'confirmed') counts.likelyConfirmed++; else if (l) counts.likelySingle++; else counts.noFormat++;
     const s = siteOf(j);
     const o = perOutlet.get(s) || { site: s, outlet: j.outlet, missing: 0 };
     o.missing++; perOutlet.set(s, o);

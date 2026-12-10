@@ -151,7 +151,7 @@ export function ratingStats() {
 
 // ---------------------------------------------------------------- the journalist's page
 
-const how = (e) => (e.provider === 'apollo' ? 'From a business contact directory (Apollo.io)' : e.source ? `Published on ${(() => { try { return new URL(e.source).hostname.replace(/^www\./, ''); } catch { return e.source; } })()}` : BB`From a contact list a Relay user uploaded`);
+const how = (e) => (e.provider === 'apollo' ? 'From a business contact directory (Apollo.io)' : e.provider === 'verified' ? `Worked out from your outlet’s address format (${e.address.replace(/^[^@]+/, '…')}) and confirmed with an email verification service` : e.source ? `Published on ${(() => { try { return new URL(e.source).hostname.replace(/^www\./, ''); } catch { return e.source; } })()}` : B`From a contact list a Relay user uploaded`);
 
 export function journalistView(email) {
   const e = norm(email);
