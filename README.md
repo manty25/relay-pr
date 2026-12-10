@@ -312,6 +312,29 @@ for low delay, and you can change it with `RELAY_TTS_MODEL`. Operators can pin a
   Without Claude it fills in the About text from the site's own description. When you build, the site is also
   given to Claude as background for the release and boilerplate, and numbers from it pass the fact check.
 
+### Opportunities (story radar)
+
+Most companies have real news a few times a year, but stories they could usefully comment on break every day.
+Journalists value expert sources and speed (Cision's 2026 State of the Media lists expert access among the three
+things they value most). Opportunities turns Relay into an always-on source of earned media:
+
+1. **Say what you comment on, once.** Give your topics, sectors, region, your spokespeople and what each can speak
+   to, and anything to stay away from. Relay pre-fills this from your campaigns.
+2. **Relay scans the news.** It reads the last two days of Google News and GDELT on your topics, every morning or on
+   demand. Coverage of your own organisation is skipped.
+3. **Claude picks the stories.** It chooses 0–6 stories where your spokesperson can add something useful. For each it
+   gives a fit score, how many hours the story stays fresh, why you're credible, the angle, and a **draft comment**.
+   The comment uses only facts from your profile, and you edit and approve it.
+4. **Relay finds the reporters.** It takes the reporter who wrote the story from the article's byline, plus reporters
+   in the database who covered the topic recently and have a working address.
+5. **Pitch to N reporters.** One click creates an **expert commentary** campaign. It sends only pitches, with no
+   release, wire, newsroom page or follow-up. The pitches go out now, quote your comment exactly, offer the
+   spokesperson today, and are tailored to each reporter. As always, you approve before anything is sent.
+
+Opportunities can be saved for later or dismissed, and pitched ones link to their campaign. The header shows how many
+new ones are waiting. Without Claude, Relay lists on-topic stories for you to comment on yourself. Set
+`RELAY_RADAR=off` to stop the daily scans.
+
 ### Pitches written for each reporter
 
 Relevance is the main reason journalists reject pitches (73–86% in Muck Rack and Cision surveys), and most will

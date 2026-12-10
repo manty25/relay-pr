@@ -12,6 +12,10 @@ export function chooseChannels(brief, cls, nw) {
   let primary = [...topic.primary];
   let secondary = [...topic.secondary];
 
+  if (brief.opportunity || cls.topic.id === 'commentary') {
+    notes.push('Expert commentary: a short comment straight to the reporters on the story. No release, wire or newsroom page; sent now, because the story moves on within hours.');
+    return finalize(['pitch_email'], [], notes, { exclusive: false, embargo: false, mode: 'commentary' });
+  }
   if (cls.crisis) {
     notes.push('Crisis mode (OP-12): no wire, no promotional social, no exclusives. Holding statement + direct replies only.');
     return finalize(['newsroom', 'pitch_email'], [], notes, { exclusive: false, embargo: false, mode: 'crisis' });
@@ -62,7 +66,7 @@ function finalize(primary, secondary, notes, flags) {
 // Launch time: the given date at 08:05 local, or the next Tue–Thu morning far enough out for the sequence.
 export function launchTime(brief, flags, now = new Date()) {
   const tz = brief.timezone;
-  if (flags.mode === 'crisis') return new Date(now.getTime() + 15 * 60000);
+  if (flags.mode === 'crisis' || flags.mode === 'commentary') return new Date(now.getTime() + 15 * 60000);
   if (brief.launchAt) {
     const d = new Date(brief.launchAt);
     if (!isNaN(d)) {
@@ -99,6 +103,12 @@ export function buildTimeline(brief, flags, launch, now = new Date()) {
     const pre = minus(2);
     if (pre > now) steps.push({ phase: 'embargo_prebrief', label: 'Embargoed pre-brief to top targets', at: at(pre), standards: ['PT-7'] });
     else { flags.embargo = false; notes.push('Launch is too soon for an embargo pre-brief (needs 2 business days); skipped.'); }
+  }
+  if (flags.mode === 'commentary') {
+    steps.push({ phase: 'launch', label: 'Send the comment to the reporters on the story', at: at(launch), standards: ['PT-3', 'OP-2'] });
+    steps.push({ phase: 'report', label: 'Check for quotes used', at: at(new Date(launch.getTime() + 3 * 86400000)), standards: ['ME-1'] });
+    notes.push('No follow-up: by the time one would go out, the story has moved on.');
+    return { steps, notes };
   }
   steps.push({ phase: 'launch', label: flags.mode === 'crisis' ? 'Publish holding statement; reply to reporters covering the story' : 'Publish newsroom page, release wire, send launch pitches', at: at(launch), standards: ['OP-4', 'OP-5', 'OP-2'] });
   if (flags.mode !== 'crisis') {

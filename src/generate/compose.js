@@ -35,6 +35,7 @@ export function pitchFor({ target, kind, core, brief, launchAt, exclusiveDeadlin
   const fit60 = (x) => (x.length <= 60 ? x : x.slice(0, 61).replace(/\s+\S*$/, '').replace(/[\s,;:–—-]+$/, ''));
   const tSubject = tailored?.subject ? fit60(`${prefix}${tailored.subject}`) : '';
 
+  if (kind === 'commentary') return commentaryPitch({ target, brief, tailored, greeting: firstName(target) ? `Hi ${firstName(target)},` : 'Hi,' });
   const ask = {
     exclusive: `I’d like to offer ${target.outlet} this as an exclusive before the public announcement on ${fmtDateTime(launch, tz)}. If you’re interested, please reply by ${fmtDateTime(new Date(exclusiveDeadline), tz)}; after that I’ll offer it elsewhere. ${brief.spokesperson.name} can do an interview before then.`,
     embargo: `This is under embargo until ${fmtDateTime(launch, tz)}. Could I set up a 15-minute call with ${brief.spokesperson.name} before then? Embargoed release and fact sheet on request.`,
@@ -58,6 +59,32 @@ export function pitchFor({ target, kind, core, brief, launchAt, exclusiveDeadlin
     optOutLine(target),
   ].filter((x) => x !== null).join('\n');
   return { subject: tSubject || subject, body, kind };
+}
+
+// Expert commentary on a breaking story: who's commenting, the comment itself (approved by the user), and an
+// offer to talk today. Short, because the reporter is on deadline.
+function commentaryPitch({ target, brief, tailored, greeting }) {
+  const o = brief.opportunity || {};
+  const sp = brief.spokesperson;
+  const who = `${sp.name}${sp.title ? `, ${sp.title}` : ''} at ${brief.org}`;
+  const story = o.title ? `“${o.title}”` : 'the story you’re covering';
+  let host = '';
+  try { host = new URL(o.url).hostname.replace(/^www\./, ''); } catch { /* no link */ }
+  const own = Boolean((host && target.domain && host.endsWith(String(target.domain).replace(/^www\./, ''))) || (o.outlet && target.outlet && o.outlet.toLowerCase() === String(target.outlet).toLowerCase()));
+  const intro = tailored ? `${tailored.hook} ${tailored.pitch}` : `${own ? 'On your piece' : 'On'} ${story}${!own && o.outlet ? ` (${o.outlet})` : ''}: ${who} has a comment you’re welcome to use.`;
+  const subjectBase = tailored?.subject || `Comment on ${String(o.title || brief.news).replace(/\s+/g, ' ')}`;
+  const subject = subjectBase.length <= 60 ? subjectBase : subjectBase.slice(0, 61).replace(/\s+\S*$/, '').replace(/[\s,;:–—-]+$/, '') + '…';
+  const body = [
+    greeting, '',
+    intro, '',
+    brief.quote ? `“${brief.quote}” — ${who}` : `${who} can comment on the record today.`, '',
+    `${sp.name.split(' ')[0]} is free to talk today if you’d like more, or a different angle. Just reply.`, '',
+    'Thanks,',
+    brief.sender.name || brief.contact.name,
+    `${brief.org} · ${brief.contact.email}`, '',
+    optOutLine(target),
+  ].join('\n');
+  return { subject, body, kind: 'commentary' };
 }
 
 export function followUpFor({ target, core, brief, newsroomUrl }) {

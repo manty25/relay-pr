@@ -8,9 +8,11 @@ const hypeIn = (t) => HYPE.filter((h) => new RegExp(`\\b${h.replace(/-/g, '[- ]'
 const digits = (t) => (String(t).match(/\d[\d,.]*/g) || []).map((n) => n.replace(/[,.]+$/, '').replace(/,/g, ''));
 const allCaps = (t) => (String(t).match(/\b[A-Z]{5,}\b/g) || []);
 
-export function runQa({ assets, brief, launchAt, sourceText = '' }) {
+export function runQa({ assets, brief, launchAt, sourceText = '', mode = '' }) {
+  // Expert commentary sends pitches only: the release, social and FAQ aren't published, so they aren't checked.
+  const pitchesOnly = mode === 'commentary';
   const checks = [];
-  const add = (id, asset, pass, message, severity = 'error') => checks.push({ id, asset, pass: Boolean(pass), severity, message });
+  const add = (id, asset, pass, message, severity = 'error') => { if (pitchesOnly && !['pitches', 'all assets'].includes(asset) && !/^pitches/.test(asset)) return; checks.push({ id, asset, pass: Boolean(pass), severity, message }); };
   const pr = assets.pressRelease;
   const body = pr.paragraphs.join('\n\n');
 
@@ -41,7 +43,7 @@ export function runQa({ assets, brief, launchAt, sourceText = '' }) {
   add('PT-1', 'pitches', !tooLong.length, tooLong.length ? `${tooLong.length} pitch(es) over 200 words.` : `All ${pitches.length} pitches ≤ 200 words.`);
   const badSubj = failing((p) => p.subject.length <= 60 && wordCount(p.subject) <= 10 && !/press release/i.test(p.subject) && !allCaps(p.subject).length);
   add('PT-2', 'pitches', !badSubj.length, badSubj.length ? `${badSubj.length} subject line(s) too long or off-style, e.g. “${badSubj[0].subject}”.` : 'Subject lines ≤ 60 chars and ≤ 10 words.');
-  const notPersonal = pitches.filter((p) => p.kind !== 'follow_up' && !p.tailored && !(p.outlet && p.body.split('\n').slice(0, 4).join(' ').includes(p.outlet)) && !(p.articleTitle && p.body.includes(p.articleTitle)));
+  const notPersonal = pitches.filter((p) => p.kind !== 'follow_up' && p.kind !== 'commentary' && !p.tailored && !(p.outlet && p.body.split('\n').slice(0, 4).join(' ').includes(p.outlet)) && !(p.articleTitle && p.body.includes(p.articleTitle)));
   const fitted = pitches.filter((p) => p.fit);
   if (fitted.length) {
     const weak = fitted.filter((p) => p.fit.verdict === 'weak');
@@ -80,17 +82,17 @@ export function runQa({ assets, brief, launchAt, sourceText = '' }) {
     ...digits(new Date(launchAt).toISOString().slice(0, 10).replace(/-0?/g, ' ')),
     ...digits(new Date(launchAt).getUTCFullYear()), '1', '2', '3',
   ]);
-  const scanned = [lede, ...pr.paragraphs.slice(1), pr.headline, pr.subhead, ...assets.faq.map((f) => f.a), ...Object.values(assets.social || {}).map((p) => p.text), assets.newsletter?.body || ''].join(' ').replace(/https?:\/\/\S+/g, '');
+  const scanned = (pitchesOnly ? (assets.pitches || []).map((p) => p.body) : [lede, ...pr.paragraphs.slice(1), pr.headline, pr.subhead, ...assets.faq.map((f) => f.a), ...Object.values(assets.social || {}).map((p) => p.text), assets.newsletter?.body || '']).join(' ').replace(/https?:\/\/\S+/g, '');
   const unknown = [...new Set(digits(scanned).filter((n) => !allowed.has(n) && !allowed.has(n.replace(/\.0+$/, ''))))];
   add('AE-4', 'all assets', !unknown.length, unknown.length ? `Numbers not found in the brief or website: ${unknown.slice(0, 6).join(', ')} — verify or remove (possible invented facts).` : 'Every number traces back to the brief or the website.');
 
   // Placeholders (DS-4)
   const tkAssets = [];
-  if (hasTK(assets.releaseText)) tkAssets.push('press release');
-  if (assets.faq.some((f) => hasTK(f.a))) tkAssets.push('FAQ');
+  if (!pitchesOnly && hasTK(assets.releaseText)) tkAssets.push('press release');
+  if (!pitchesOnly && assets.faq.some((f) => hasTK(f.a))) tkAssets.push('FAQ');
   if (pitches.some((p) => hasTK(p.body))) tkAssets.push('pitches');
-  if (Object.values(assets.social || {}).some((p) => hasTK(p.text))) tkAssets.push('social');
-  const tkList = [...new Set((assets.releaseText.match(/\[TK:[^\]]*\]/g) || []))];
+  if (!pitchesOnly && Object.values(assets.social || {}).some((p) => hasTK(p.text))) tkAssets.push('social');
+  const tkList = [...new Set(((pitchesOnly ? (assets.pitches || []).map((p) => p.body).join(' ') : assets.releaseText).match(/\[TK:[^\]]*\]/g) || []))];
   add('DS-4', tkAssets.join(', ') || 'all assets', !tkAssets.length, tkAssets.length ? `Fill ${tkList.length || 'the'} placeholder(s): ${tkList.slice(0, 4).join(' ')}` : 'No [TK] placeholders left.');
 
   const errors = checks.filter((c) => !c.pass && c.severity === 'error');

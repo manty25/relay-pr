@@ -469,3 +469,25 @@ details.dbstatus > summary { font-weight: 500; }
 
 /* Anything marked hidden stays hidden, whatever its display style. */
 [hidden] { display: none !important; }
+
+/* Opportunities */
+.navcount { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 9px; background: var(--acc); color: var(--on-acc); font-size: 11px; font-weight: 600; vertical-align: 1px; }
+.lede2 { margin: 6px 0 0; max-width: 70ch; }
+.opplist { display: grid; gap: 18px; }
+.oppcard { border: 1px solid var(--rule); border-radius: 12px; background: var(--card); padding: 18px 20px; display: grid; gap: 10px; }
+.oppcard.done { opacity: .75; }
+.opptop { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.opph { font-family: var(--serif); font-weight: 400; font-size: clamp(22px, 2.2vw, 28px); line-height: 1.2; margin: 2px 0 0; }
+.opph a { color: var(--ink); text-decoration: none; }
+.opph a:hover { text-decoration: underline; text-decoration-color: var(--acc); }
+.oppwhy { margin: 0; }
+.oppgrid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 18px; margin-top: 4px; }
+.oppgrid textarea { width: 100%; font-family: var(--serif); font-size: 17px; line-height: 1.45; }
+.opprep { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 260px; overflow-y: auto; }
+.opprep .pickrow { grid-template-columns: auto minmax(0, 1fr) auto; }
+.oppacts { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding-top: 6px; border-top: 1px solid var(--rule); }
+.radarintro { max-width: 70ch; margin: 8px 0 24px; }
+.hero2 { font-family: var(--serif); font-size: clamp(24px, 3vw, 34px); line-height: 1.2; margin: 0 0 10px; }
+.radarform .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.radarform .hint { display: block; text-transform: none; letter-spacing: normal; font-size: 12.5px; color: var(--mut); font-weight: 400; }
+@media (max-width: 760px) { .oppgrid, .radarform .fields { grid-template-columns: minmax(0, 1fr); } }

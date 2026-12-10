@@ -172,6 +172,19 @@ export const TOPICS = [
     listCap: 20,
   },
   {
+    // Rapid response: a spokesperson's comment on a story that's breaking now (Opportunities). Pitches only.
+    id: 'commentary', label: 'Expert commentary',
+    keywords: ['available to comment', 'comment on', 'weighs in', 'reacts to', 'expert view on'],
+    beats: ['business'],
+    primary: ['pitch_email'],
+    secondary: [],
+    wire: 'never', exclusive: false, embargo: false,
+    angles: ['a clear, quotable view on the story', 'what readers should watch next', 'what it means for the people affected'],
+    assets: ['short on-the-record quote', 'spokesperson free to talk today'],
+    kpis: ['quotes used', 'interview requests', 'time from story to pitch'],
+    listCap: 15,
+  },
+  {
     id: 'crisis', label: 'Crisis / statement', crisis: true,
     keywords: ['statement', 'responds', 'apologizes', 'breach', 'incident', 'outage', 'recall', 'investigation', 'lawsuit', 'clarifies', 'allegations'],
     beats: ['business', 'tech', 'cybersecurity'],

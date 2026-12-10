@@ -85,6 +85,8 @@ export function normalizeBrief(input) {
     facts: extraFacts,
     audience: (b.audience || '').trim(),
     sector: String(b.sector || '').trim().slice(0, 60),
+    // Commentary campaigns (Opportunities): the story the spokesperson comments on.
+    opportunity: b.opportunity && b.opportunity.title ? { title: String(b.opportunity.title).slice(0, 200), url: /^https?:\/\//.test(b.opportunity.url || '') ? String(b.opportunity.url).slice(0, 500) : '', outlet: String(b.opportunity.outlet || '').slice(0, 80), date: String(b.opportunity.date || '').slice(0, 10) } : null,
     goal: (b.goal || '').trim(),
     productUrl: (b.productUrl || b.link || '').trim(),
     mediaKitUrl: (b.mediaKitUrl || '').trim(),
@@ -92,7 +94,7 @@ export function normalizeBrief(input) {
     publicCompany: Boolean(b.publicCompany),
     ticker: (b.ticker || '').trim(),
     budget: ['free', 'lean', 'full'].includes(b.budget) ? b.budget : 'lean',
-    topicOverride: b.topic || b.topicOverride || '',
+    topicOverride: b.topic || b.topicOverride || (b.opportunity?.title ? 'commentary' : ''),
     postalAddress: (b.postalAddress || '').trim(),
     sender: {
       name: b.sender?.name || b.senderName || (contact.name !== 'Media relations' ? contact.name : ''),

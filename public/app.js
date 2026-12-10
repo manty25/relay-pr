@@ -487,8 +487,9 @@ function assets(c) {
   const labels = { release: 'Press release', pitches: `Pitches (${A.pitches.length + A.followUps.length})`, social: 'Social', newsroom: 'Newsroom page', facts: 'Facts & FAQ', wire: 'Wire', more: 'Newsletter & more' };
   const bar = h('div', { class: 'seg', role: 'group', 'aria-label': 'Asset' });
   const show = (k) => { state.save = null; for (const b of bar.children) b.setAttribute('aria-pressed', String(b.dataset.k === k)); pane.replaceChildren(sections[k]()); };
-  for (const [k, l] of Object.entries(labels)) bar.append(h('button', { type: 'button', 'data-k': k, onclick: () => show(k) }, l));
-  show('release');
+  const commentary = c.plan?.flags?.mode === 'commentary'; // only pitches go out
+  for (const [k, l] of Object.entries(labels)) if (!commentary || k === 'pitches') bar.append(h('button', { type: 'button', 'data-k': k, onclick: () => show(k) }, l));
+  show(commentary ? 'pitches' : 'release');
   return h('div', {}, qaList(c), bar, pane);
 }
 
@@ -1046,6 +1047,123 @@ function repliesInbox(c) {
     })));
 }
 
+// ------------------------------------------------------------------ opportunities (story radar)
+
+// Every morning Relay scans the news for stories your spokesperson can comment on, drafts the comment, and finds
+// the reporters on each story. One click turns a story into an expert-commentary pitch.
+let radarTimer = null;
+async function viewOpportunities() {
+  clearTimeout(radarTimer);
+  state.view = 'opportunities'; state.campaign = null; setNav('opportunities'); renderMode(); state.save = null;
+  const params = new URLSearchParams(location.hash.split('?')[1] || '');
+  const r = await api('radar');
+  if (!r.profile || params.get('edit')) return renderRadarSetup(r);
+  const show = params.get('show') || 'new';
+  const by = (st) => r.opportunities.filter((o) => o.status === st);
+  const rows = by(show);
+  const scan = (btn) => busy(btn, 'Starting…', () => api('radar/scan', { method: 'POST', body: {} })).then(() => { toast('Scanning the news — this takes a minute or two'); setTimeout(viewOpportunities, 1500); });
+  state.primary = { run: () => { if (!r.running) scan($('#radar-scan')); } };
+  const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Show' }, ...[['new', `New ${by('new').length}`], ['saved', `Saved ${by('saved').length}`], ['pitched', `Pitched ${by('pitched').length}`]]
+    .map(([v, l]) => h('a', { class: 'chip', href: `#/opportunities?show=${v}`, 'aria-pressed': String(v === show) }, l)));
+  const last = r.lastScanAt ? `scanned ${fmt.rel(r.lastScanAt)}${r.lastScan ? ` · ${r.lastScan.articles} stories read, ${r.lastScan.added} new` : ''}` : 'not scanned yet';
+  render(
+    h('div', { class: 'mast' },
+      h('div', {}, h('div', { class: 'eyebrow' }, `Story radar · ${last}`), h('h1', {}, 'Opportunities')),
+      h('div', { class: 'row', style: 'gap:8px' },
+        h('a', { class: 'btn ghost sm', href: '#/opportunities?edit=1' }, 'What we comment on'),
+        h('button', { class: 'btn pri sm', id: 'radar-scan', type: 'button', disabled: r.running, onclick: (e) => scan(e.currentTarget) }, r.running ? 'Scanning…' : 'Scan now'))),
+    h('p', { class: 'muted lede2' }, `Stories from the last two days where ${r.profile.spokespeople.map((x) => x.name).join(' or ')} can add a useful comment. Reporters on deadline want expert sources fast, so pitch the same day.`),
+    r.running ? h('div', { class: 'banner' }, 'Scanning today’s news for your topics… new opportunities appear here when it’s done.') : null,
+    !r.claude ? h('div', { class: 'banner' }, 'Without Claude, Relay lists on-topic stories but doesn’t draft comments or judge fit. Add an Anthropic key to turn that on.') : null,
+    h('div', { class: 'spread', style: 'margin:18px 0 8px' }, chips, h('span', { class: 'small muted' }, `Topics: ${r.profile.topics.join(', ')}`)),
+    rows.length ? h('div', { class: 'opplist' }, ...rows.map((o) => oppCard(o, r.profile)))
+      : h('div', { class: 'empty' }, h('h2', {}, show === 'new' ? (r.lastScanAt ? 'Nothing worth commenting on right now' : 'No scan yet') : `Nothing ${show}`),
+        h('p', {}, show === 'new' ? (r.lastScanAt ? 'Relay checks the news again tomorrow morning. If this happens often, widen the topics you watch.' : 'Press Scan now to look at the last two days of news.') : 'Opportunities you save or pitch show up here.')));
+  if (r.running) radarTimer = setTimeout(() => { if (state.view === 'opportunities' && !document.querySelector('.opplist textarea:focus')) viewOpportunities(); }, 5000);
+}
+
+function oppCard(o, profile) {
+  const hoursLeft = (new Date(o.expiresAt) - Date.now()) / 3600000;
+  const when = hoursLeft <= 0 ? ['Window closed', ''] : hoursLeft < 6 ? ['Closing soon', 'warn'] : [`About ${Math.round(hoursLeft)} h left`, ''];
+  const fit = o.score >= 75 ? ['Strong fit', 'ok'] : o.score >= 55 ? ['Good fit', ''] : ['Possible fit', ''];
+  const sps = profile.spokespeople;
+  const spSel = sps.length > 1 ? h('select', { class: 'mini', 'aria-label': 'Spokesperson' }, ...sps.map((x) => h('option', { value: x.name, selected: x.name === o.spokesperson.name }, x.name))) : null;
+  const spName = () => (spSel ? spSel.value : o.spokesperson.name || sps[0]?.name);
+  const comment = h('textarea', { rows: 4, value: o.comment || '', placeholder: `What would ${spName()} say about this? Two or three sentences, quotable on their own.`, 'aria-label': 'Comment' });
+  const picks = new Set(o.journalists.filter((j) => j.id && j.hasAddress).slice(0, 5).map((j) => j.id));
+  const btn = h('button', { class: 'btn pri sm', type: 'button' });
+  const upd = () => { btn.textContent = picks.size ? `Pitch to ${picks.size} reporter${picks.size === 1 ? '' : 's'}` : 'Choose reporters'; btn.disabled = !picks.size || !comment.value.trim() || o.status === 'pitched'; };
+  comment.addEventListener('input', upd);
+  btn.addEventListener('click', async () => {
+    const res = await busy(btn, 'Preparing…', () => api(`radar/${o.id}/pitch`, { method: 'POST', body: { comment: comment.value.trim(), spokesperson: spName(), journalists: [...picks] } }));
+    toast('Commentary pitch ready — check it, then approve and launch');
+    location.hash = `#/c/${res.campaignId}/assets`;
+  });
+  const reporters = o.journalists.length ? h('ul', { class: 'opprep' }, ...o.journalists.map((j) => {
+    const box = h('input', { type: 'checkbox', checked: picks.has(j.id), disabled: !j.id || !j.hasAddress || o.status === 'pitched', onchange: (e) => { e.target.checked ? picks.add(j.id) : picks.delete(j.id); upd(); } });
+    return h('li', {}, h('label', { class: 'pickrow' }, box,
+      h('span', {}, h('span', { class: 'o' }, j.name), h('span', { class: 'muted' }, ` · ${j.outlet}`), h('div', { class: 'small muted' }, j.reason)),
+      h('span', { class: 'src' }, j.wrote ? badge('Wrote this story', 'ok') : null, j.verified ? badge('Verified') : null, !j.hasAddress ? badge('No address yet') : null)));
+  })) : h('p', { class: 'small muted' }, 'No reporters on this story in the database yet. Research adds more every day.');
+  upd();
+  const status = (st, msg) => api(`radar/${o.id}`, { method: 'POST', body: { status: st, comment: comment.value } }).then(() => { toast(msg); viewOpportunities(); });
+  return h('article', { class: `oppcard${o.status === 'pitched' ? ' done' : ''}` },
+    h('div', { class: 'opptop' }, h('div', { class: 'src' }, badge(`${fit[0]} · ${o.score}`, fit[1]), badge(when[0], when[1])), h('span', { class: 'small muted' }, `${o.outlet}${o.date ? ` · ${fmt.rel(o.date)}` : ''}`)),
+    h('h3', { class: 'opph' }, o.url ? h('a', { href: o.url, target: '_blank', rel: 'noopener' }, o.title || o.headline) : o.title || o.headline),
+    o.related?.length ? h('div', { class: 'small muted' }, 'Also covered by ', ...o.related.flatMap((x, i) => [i ? ', ' : '', x.url ? h('a', { href: x.url, target: '_blank', rel: 'noopener' }, x.outlet || 'another outlet') : x.outlet])) : null,
+    o.why ? h('p', { class: 'oppwhy' }, o.why, o.angle ? h('span', { class: 'muted' }, ` Angle: ${o.angle}`) : '') : null,
+    h('div', { class: 'oppgrid' },
+      h('div', {}, h('label', { class: 'f' }, h('span', {}, 'Comment from ', spSel || h('strong', {}, o.spokesperson.name || sps[0]?.name)), comment),
+        h('p', { class: 'small muted', style: 'margin:6px 0 0' }, o.by === 'claude' ? 'Drafted by Relay from your profile. Make it sound like you: it’s sent exactly as written.' : 'Write the comment in your own words.')),
+      h('div', {}, h('div', { class: 'f', style: 'margin-bottom:6px' }, 'Send to'), reporters)),
+    h('div', { class: 'oppacts' },
+      o.status === 'pitched' ? h('a', { class: 'btn ghost sm', href: `#/c/${o.campaignId}` }, 'Open the pitch') : btn,
+      o.status !== 'pitched' && o.status !== 'saved' ? h('button', { class: 'link', type: 'button', onclick: () => status('saved', 'Saved for later') }, 'Save for later') : null,
+      o.status !== 'pitched' ? h('button', { class: 'link', type: 'button', onclick: () => status('dismissed', 'Dismissed') }, 'Dismiss') : null));
+}
+
+function renderRadarSetup(r) {
+  const p = r.profile || r.suggestion || {};
+  const sp = [...(p.spokespeople || []), {}, {}].slice(0, 2);
+  const inp = (name, value, attrs = {}) => h('input', { type: 'text', name, value: value || '', ...attrs });
+  const f = (label, control, hint) => h('label', { class: 'f' }, label, control, hint ? h('span', { class: 'hint' }, hint) : null);
+  const form = h('form', { class: 'radarform', onsubmit: (e) => e.preventDefault() },
+    h('div', { class: 'fields' },
+      f('Organisation', inp('org', p.org)),
+      f('Website', inp('website', p.website, { placeholder: 'yourcompany.com' })),
+      h('label', { class: 'f full' }, 'What you do', h('textarea', { name: 'about', rows: 2, value: p.about || '', placeholder: 'One or two sentences. Comments only use facts from here.' })),
+      h('label', { class: 'f full' }, 'Topics to watch', inp('topics', (p.topics || []).join(', '), { placeholder: 'e-bike tariffs, micromobility, city cycling' }), h('span', { class: 'hint' }, 'Comma-separated: the subjects your spokespeople can speak to with authority.')),
+      f('Sectors', inp('sectors', (p.sectors || []).join(', '), { placeholder: 'transport' })),
+      h('label', { class: 'f' }, 'News region', h('select', { name: 'region' }, ...[['us', 'United States'], ['uk', 'United Kingdom'], ['eu', 'Europe (English)'], ['de', 'Germany'], ['fr', 'France'], ['fi', 'Finland'], ['se', 'Sweden'], ['ca', 'Canada'], ['au', 'Australia'], ['in', 'India'], ['sg', 'Singapore'], ['jp', 'Japan']].map(([v, l]) => h('option', { value: v, selected: (p.region || 'us') === v }, l)))),
+      ...sp.flatMap((x, i) => [
+        f(i ? 'Second spokesperson (optional)' : 'Spokesperson', inp(`sp${i}name`, x.name, { placeholder: 'Name' })),
+        f('Title', inp(`sp${i}title`, x.title, { placeholder: 'CEO' })),
+        h('label', { class: 'f full' }, `What ${x.name || (i ? 'they' : 'they')} can speak to`, inp(`sp${i}exp`, x.expertise, { placeholder: 'e.g. pricing, supply chains, city transport policy' })),
+      ]),
+      h('label', { class: 'f full' }, 'Stay away from', inp('avoid', p.avoid, { placeholder: 'e.g. politics, competitors by name, anything about lawsuits' })),
+      state.me?.user ? null : f('Replies go to', inp('contactEmail', p.contactEmail, { type: 'email', placeholder: 'you@company.com' }))));
+  const save = async (btn) => {
+    const d = Object.fromEntries(new FormData(form));
+    const body = { org: d.org, website: d.website, about: d.about, topics: d.topics, sectors: d.sectors, region: d.region, avoid: d.avoid, contactEmail: d.contactEmail,
+      spokespeople: [0, 1].map((i) => ({ name: d[`sp${i}name`], title: d[`sp${i}title`], expertise: d[`sp${i}exp`] })).filter((x) => x.name?.trim()) };
+    await busy(btn, 'Saving…', () => api('radar/profile', { method: 'PUT', body }));
+    if (!r.profile) await api('radar/scan', { method: 'POST', body: {} }).catch(() => null);
+    toast(r.profile ? 'Saved' : 'Saved — scanning today’s news now');
+    location.hash = '#/opportunities';
+  };
+  state.primary = { run: () => save($('#radar-save')) };
+  render(
+    h('div', { class: 'mast' }, h('div', {}, h('div', { class: 'eyebrow' }, 'Story radar'), h('h1', {}, r.profile ? 'What we comment on' : 'Opportunities')),
+      r.profile ? h('a', { class: 'btn ghost sm', href: '#/opportunities' }, 'Back') : null),
+    r.profile ? null : h('div', { class: 'radarintro' },
+      h('p', { class: 'hero2' }, 'Get quoted in today’s stories, not just your announcements.'),
+      h('p', { class: 'muted' }, 'Every morning Relay reads the last two days of news on your topics, picks the stories where your spokesperson can add something useful, drafts the comment for you to approve, and finds the reporters on each story. One click sends it to them. Reporters value expert sources and speed; this gives them both.'),
+      r.suggestion ? h('p', { class: 'small muted' }, 'We’ve filled this in from your campaigns. Check it, add what your spokesperson can speak to, and save.') : null),
+    form,
+    h('div', { class: 'actions' }, h('button', { class: 'btn pri', id: 'radar-save', type: 'button', onclick: (e) => save(e.currentTarget) }, r.profile ? 'Save' : 'Save and scan the news', kbd('⌘↵')),
+      r.profile ? h('label', { class: 'check', style: 'margin-left:12px' }, h('input', { type: 'checkbox', checked: r.profile.daily !== false, onchange: async (e) => { await api('radar/profile', { method: 'PUT', body: { ...r.profile, daily: e.target.checked } }); toast(e.target.checked ? 'Daily scan on' : 'Daily scan off'); } }), 'Scan every morning') : null));
+}
+
 // ------------------------------------------------------------------ admin
 
 // The Admin tab: the shared journalist database, the daily research that fills it, users and system health.
@@ -1425,6 +1543,7 @@ async function openPalette() {
     TABS.forEach(([k, l], i) => add('This campaign', l, () => { location.hash = `#/c/${c.id}/${k}`; }, String(i + 1)));
   }
   add('Go to', 'New campaign', () => { location.hash = '#/'; }, 'N');
+  add('Go to', 'Opportunities', () => { location.hash = '#/opportunities'; });
   if (isAdmin()) add('Go to', 'Admin', () => { location.hash = '#/admin'; });
   add('Go to', 'Campaigns', () => { location.hash = '#/campaigns'; }, 'C');
   add('Go to', 'Journalists', () => { location.hash = '#/journalists'; }, 'J');
@@ -1519,6 +1638,7 @@ async function route() {
   if (kind === 'campaigns') return viewCampaigns();
   if (kind?.startsWith('journalists')) return viewJournalists();
   if (kind === 'contacts' || kind?.startsWith('directory')) { location.replace('#/journalists'); return; }
+  if (kind?.startsWith('opportunities')) return viewOpportunities();
   if (kind === 'admin') return viewAdmin(id);
   if (kind === 'plans') return viewPlans();
   return viewNew();
@@ -1540,5 +1660,13 @@ async function loadMe() {
   $('.navr').append(h('div', { class: 'acctwrap' }, btn, menu));
 }
 const isAdmin = () => state.me?.admin !== false;
+// A count of new opportunities on the Opportunities link.
+async function loadRadarCount() {
+  const c = await api('radar/count').catch(() => null);
+  const a = document.querySelector('[data-nav="opportunities"]');
+  if (!a || !c) return;
+  a.querySelector('.navcount')?.remove();
+  if (c.new) a.append(h('span', { class: 'navcount', 'aria-label': `${c.new} new` }, String(c.new)));
+}
 loadStatus();
-loadMe().then(route);
+loadMe().then(() => { route(); loadRadarCount(); });

@@ -307,6 +307,7 @@ export const researchEnabled = () => process.env.RELAY_OFFLINE !== '1' && proces
 const tailorJobs = new Map();
 export const tailorEnabled = () => process.env.RELAY_AUTO_TAILOR !== '0';
 const STAGE_OF = { exclusive: 'exclusive_offer', embargo: 'embargo_prebrief' };
+const stageFor = (c, t) => (c.plan?.flags?.mode === 'commentary' ? 'commentary' : STAGE_OF[t.role] || 'launch');
 export function tailoringState(cid) {
   const job = tailorJobs.get(cid);
   if (job?.status === 'running') return job;
@@ -345,7 +346,7 @@ export async function runTailoring(cid, { fetchImpl, delayMs, tailor = llmAvaila
             const r = await tailor({
               story: { news: core.news || c.brief.news, detail: core.detail, whyItMatters: core.whyItMatters, facts: buildFactSheet(c.brief).facts.map((f) => f.text) },
               reporter: { name: t.demo ? `${t.outlet} news desk` : t.name, outlet: t.outlet, beats: t.beats || [] },
-              outlet: prof, articles, stage: STAGE_OF[t.role] || 'launch',
+              outlet: prof, articles, stage: stageFor(c, t),
             });
             if (r.usage) { usage.input_tokens += r.usage.input_tokens; usage.output_tokens += r.usage.output_tokens; }
             result = r;
@@ -416,7 +417,7 @@ export async function generateAssets(c, { useClaude } = {}) {
       usage = { input_tokens: res.usage.input_tokens, output_tokens: res.usage.output_tokens };
       writer = { name: 'claude', model: res.model || MODEL, note: '' };
       let assets = assemble(c, out, factSheet);
-      let qa = runQa({ assets, brief, launchAt: c.plan.launchAt, sourceText });
+      let qa = runQa({ assets, brief, launchAt: c.plan.launchAt, sourceText, mode: c.plan.flags.mode });
       const fixable = qa.checks.filter((x) => !x.pass && x.severity === 'error' && x.id !== 'DS-4');
       if (fixable.length) {
         const fixed = await repairWithClaude(ctx, res, fixable);
@@ -445,7 +446,7 @@ export async function generateAssets(c, { useClaude } = {}) {
 export function reassemble(c) {
   const factSheet = buildFactSheet(c.brief);
   c.assets = assemble(c, c.writerOutput, factSheet);
-  c.qa = runQa({ assets: c.assets, brief: c.brief, launchAt: c.plan.launchAt, sourceText: `${siteText(c.site)}\n${tailoringText(c)}` });
+  c.qa = runQa({ assets: c.assets, brief: c.brief, launchAt: c.plan.launchAt, sourceText: `${siteText(c.site)}\n${tailoringText(c)}`, mode: c.plan.flags.mode });
   c.plan.keyMessages = keyMessages(c.brief, factSheet, c.assets.pressRelease.quotes[0]);
   c.estimates = estimate({ plan: c.plan, targets: c.targets, nw: c.analysis.newsworthiness, llmUsage: c.llmUsage });
   return c;
@@ -506,6 +507,7 @@ function assemble(c, out, factSheet) {
   for (const t of c.targets) {
     if (t.role === 'exclusive') mk(t, 'exclusive', 'exclusive_offer', exclusiveStep.at);
     else if (t.role === 'embargo') mk(t, 'embargo', 'embargo_prebrief', embargoStep.at);
+    else if (plan.flags.mode === 'commentary') mk(t, 'commentary', 'launch', launch.toISOString()); // now: the story won't wait
     else mk(t, crisis ? 'statement' : 'launch', 'launch', nextWindow(launch, t.timezone || brief.timezone, crisis ? { days: [0, 1, 2, 3, 4, 5, 6], startHour: 0, endHour: 24 } : {}).toISOString());
   }
   // Conditional exclusive offers to backups (TG-7): only sent if the previous outlet declines.
@@ -572,7 +574,7 @@ export async function updateCampaign(c, patch = {}) {
   }
   if (patch.retarget && !c.jobs?.length) { retarget(c); reassemble(c); c.approvedAt = null; }
   if (patch.selection) updateSelection(c, patch.selection);
-  c.qa = runQa({ assets: c.assets, brief: c.brief, launchAt: c.plan.launchAt, sourceText: `${siteText(c.site)}\n${tailoringText(c)}` });
+  c.qa = runQa({ assets: c.assets, brief: c.brief, launchAt: c.plan.launchAt, sourceText: `${siteText(c.site)}\n${tailoringText(c)}`, mode: c.plan.flags.mode });
   saveCampaign(c);
   return c;
 }
@@ -596,7 +598,7 @@ function buildJobs(c) {
   const add = (stage, type, ref, dueAt, extra = {}) => jobs.push({ id: `${type}:${ref}`, stage, type, ref, dueAt, status: 'pending', ...extra });
   for (const p of c.assets.pitches) add(p.stage, 'email', p.id, p.sendAt, p.conditional ? { conditional: p.conditional } : {});
   const launch = c.plan.launchAt;
-  add('launch', 'newsroom', 'release', launch);
+  if (c.plan.flags.mode !== 'commentary') add('launch', 'newsroom', 'release', launch); // commentary publishes nothing
   if (c.assets.wire) add('launch', 'wire', 'release', c.assets.wire.releaseAt);
   const socialStep = c.plan.timeline.find((s) => s.phase === 'social');
   for (const platform of Object.keys(c.assets.social)) add('social', 'social', platform, socialStep?.at || launch);

@@ -19,11 +19,12 @@ import { llmAvailable, MODEL, translateCategory, classifyReply } from './src/gen
 import { verifyWebhook, handleInbound, inboundStatus, webhookSecret } from './src/distribute/inbound.js';
 import { databaseStatus } from './src/engine/dbstatus.js';
 import { adminOverview, usersOverview, researchOverview, systemOverview } from './src/engine/admin.js';
+import { loadRadar, saveProfile, suggestProfile, scanOpportunities, scanRunning, setStatus, opportunityById, commentaryBrief, scanDue } from './src/engine/radar.js';
 import { interviewStep } from './src/engine/interview.js';
 import { synthesize, ttsStatus, ttsProvider } from './src/distribute/tts.js';
 import { runHarvest, harvestRunning, coverageReport, loadState as harvestState, addCategory, removeCategory, updateCategory, startHarvestScheduler, harvestEnabled, nextRunAt, harvestHour } from './src/engine/harvest.js';
 import { TOPICS } from './src/knowledge/topics.js';
-import { runResearch, researchState, researchEnabled, runTailoring, tailoringState, tailorEnabled } from './src/engine/campaign.js';
+import { runResearch, researchState, researchEnabled, runTailoring, tailoringState, tailorEnabled, updateSelection } from './src/engine/campaign.js';
 import { searchDirectory, directoryStats, forgetJournalist, directoryCsv, flushDirectory } from './src/engine/directory.js';
 import { currentPlan, PLANS, upgradeUrl } from './src/plans.js';
 import { apolloEnabled, apolloCap } from './src/engine/apollo.js';
@@ -181,6 +182,42 @@ async function api(req, res, parts, url) {
     if (ttsProvider() !== 'elevenlabs') throw new HttpError(404, 'Natural voice is not set up (ELEVENLABS_API_KEY).');
     const body = await readBody(req);
     try { return send(res, 200, await synthesize(body.text), 'audio/mpeg'); } catch (e) { throw new HttpError(502, e.message); }
+  }
+  // Opportunities (story radar): stories to comment on, drafted comments, reporters, and one-click commentary pitches.
+  if (a === 'radar') {
+    const uid = req.user?.id || null;
+    const live = (o) => o.status !== 'dismissed' && (o.status !== 'new' || new Date(o.expiresAt) > new Date());
+    if (m === 'GET' && !b) {
+      const r = loadRadar();
+      const opps = r.opportunities.filter(live).sort((x, y) => (x.status === 'new' ? 0 : 1) - (y.status === 'new' ? 0 : 1) || y.score - x.score);
+      return send(res, 200, { profile: r.profile, suggestion: r.profile ? null : suggestProfile(), opportunities: opps, dismissed: r.opportunities.filter((o) => o.status === 'dismissed').length, lastScanAt: r.lastScanAt, lastScan: r.lastScan, running: scanRunning(uid), claude: llmAvailable() });
+    }
+    if (m === 'GET' && b === 'count') { const r = loadRadar(); return send(res, 200, { new: r.opportunities.filter((o) => o.status === 'new' && new Date(o.expiresAt) > new Date()).length, setUp: Boolean(r.profile) }); }
+    if (m === 'PUT' && b === 'profile') { try { return send(res, 200, saveProfile(await readBody(req))); } catch (e) { throw new HttpError(e.status || 400, e.message); } }
+    if (m === 'POST' && b === 'scan') {
+      if (!loadRadar().profile) throw new HttpError(400, 'Set up what you can comment on first.');
+      if (!scanRunning(uid)) scanOpportunities({ uid }).catch((e) => console.error('radar', e.message));
+      return send(res, 202, { running: true });
+    }
+    if (m === 'POST' && b && c2 === 'pitch') {
+      const o = opportunityById(b);
+      if (!o) throw new HttpError(404, 'Opportunity not found.');
+      const body = await readBody(req);
+      const profile = loadRadar().profile;
+      if (!String(body.comment || '').trim()) throw new HttpError(400, 'Write the comment first.');
+      const picked = [...new Set((body.journalists || []).filter((x) => /^[jc]:/.test(String(x))))];
+      if (!picked.length) throw new HttpError(400, 'Choose at least one reporter with an address.');
+      const c = await createCampaign(commentaryBrief(o, { comment: body.comment, spokesperson: body.spokesperson, profile, contact: req.user ? { name: req.user.name, email: req.user.email } : null }), { discover: false, useClaude: false, name: `Comment: ${o.headline}`.slice(0, 90) });
+      // The media list is exactly the reporters chosen on the card.
+      const others = c.targets.map(personKeyOf).filter((k) => !picked.includes(k));
+      updateSelection(c, { add: picked, remove: others });
+      saveCampaign(c);
+      exportCampaignFiles(c);
+      setStatus(o.id, 'pitched', { campaignId: c.id, comment: String(body.comment).slice(0, 800) });
+      if (tailorEnabled() && process.env.RELAY_OFFLINE !== '1') runTailoring(c.id, { holdBack: false }).catch((e) => console.error('tailoring', e.message));
+      return send(res, 201, { campaignId: c.id });
+    }
+    if (m === 'POST' && b) { const body = await readBody(req); return send(res, 200, setStatus(b, String(body.status || ''), body.comment ? { comment: String(body.comment).slice(0, 800) } : {})); }
   }
   if (a === 'interview' && m === 'POST') { const body = await readBody(req); return send(res, 200, await interviewStep({ messages: Array.isArray(body.messages) ? body.messages : [], brief: body.brief || {} })); }
   if (a === 'preview' && m === 'POST') { const body = await readBody(req); return send(res, 200, previewBrief(body.brief || body)); }
@@ -439,6 +476,23 @@ function setupSignInEmail(local = false) {
   });
 }
 
+// Opportunities: each account with a radar profile gets a fresh scan about once a day.
+function startRadarScheduler() {
+  if (process.env.RELAY_OFFLINE === '1' || process.env.RELAY_RADAR === 'off') return;
+  let busy = false;
+  const tick = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      for (const uid of [null, ...listUserIds()]) {
+        await runAsUser(uid, async () => { if (scanDue(loadRadar())) await scanOpportunities({ uid }).catch((e) => console.error('radar', e.message)); });
+      }
+    } finally { busy = false; }
+  };
+  setTimeout(tick, 2 * 60000).unref();
+  setInterval(tick, 30 * 60000).unref();
+}
+
 // Live campaigns: send due jobs every minute, throttled (OP-2, OP-3).
 export function startScheduler(intervalMs = 60_000) {
   return setInterval(async () => {
@@ -476,6 +530,7 @@ export function start({ port = PORT, host = HOST } = {}) {
   process.on('uncaughtException', (e) => console.error('uncaught exception:', e?.stack || e));
   for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { flushDirectory(); process.exit(0); });
   if (process.env.RELAY_OFFLINE !== '1') setTimeout(() => startArticleBackfill(allPeople, { concurrency: 2 }).catch(() => null), 3 * 60000).unref();
+  startRadarScheduler();
   const tick = startHarvestScheduler({ translate: llmAvailable() ? translateCategory : null });
   if (tick) { tick.unref?.(); console.log(`Daily journalist research: on, ${String(harvestHour()).padStart(2, '0')}:00 UTC`); }
   return server;

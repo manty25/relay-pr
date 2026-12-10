@@ -22,7 +22,8 @@ export function classify(brief) {
 
   let top = scores[0];
   if (brief.topicOverride && TOPIC_BY_ID[brief.topicOverride]) top = scores.find((s) => s.id === brief.topicOverride);
-  if (!top || top.score === 0) top = scores.find((s) => s.id === 'product_launch');
+  // A chosen topic stands even when none of its keywords appear (e.g. expert commentary on someone else's story).
+  if (!top || (top.score === 0 && !(brief.topicOverride && TOPIC_BY_ID[brief.topicOverride]))) top = scores.find((s) => s.id === 'product_launch');
 
   // Material-news topics only count as regulated for public companies (OP-11).
   const topic = { ...TOPIC_BY_ID[top.id] };
