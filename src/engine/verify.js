@@ -32,7 +32,7 @@ export async function verifyAddress(email, { fetchImpl = globalThis.fetch, timeo
     : status === 'deliverable' && !acceptAll ? 'valid'
       : acceptAll || /accept.?all|catch.?all/i.test(String(d.reason || '')) ? 'accept_all'
         : status === 'risky' ? 'risky' : 'unknown';
-  return { verdict, status, reason: String(d.reason || ''), acceptAll, score: d.score ?? null };
+  return { verdict, status, reason: String(d.reason || ''), acceptAll, score: d.score ?? null, domainInfo: d.domain && typeof d.domain === 'object' ? { acceptAll: d.domain.acceptAll ?? null, disposable: d.domain.disposable ?? null, free: d.domain.free ?? null } : null };
 }
 
 export async function verifierCredits({ fetchImpl = globalThis.fetch } = {}) {
@@ -145,5 +145,6 @@ export function verificationSummary() {
   const c = loadCache();
   const v = Object.values(c.checks);
   const by = (k) => v.filter((x) => x.verdict === k).length;
-  return { enabled: verifierEnabled(), checked: v.length, valid: by('valid'), acceptAll: by('accept_all'), invalid: by('invalid'), other: v.length - by('valid') - by('accept_all') - by('invalid'), runs: (c.runs || []).slice(0, 5), job: verifyJobStatus() };
+  const recent = Object.entries(c.checks).sort((a, b) => String(b[1].at).localeCompare(String(a[1].at))).slice(0, 20).map(([address, x]) => ({ address, verdict: x.verdict, status: x.status, reason: x.reason, acceptAll: x.acceptAll, domainInfo: x.domainInfo || null }));
+  return { enabled: verifierEnabled(), checked: v.length, valid: by('valid'), acceptAll: by('accept_all'), invalid: by('invalid'), other: v.length - by('valid') - by('accept_all') - by('invalid'), runs: (c.runs || []).slice(0, 5), job: verifyJobStatus(), recent };
 }

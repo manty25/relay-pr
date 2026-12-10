@@ -338,7 +338,8 @@ async function api(req, res, parts, url) {
   // Verification: check likely addresses (Bouncer), up to RELAY_VERIFY_MAX checks per run (default 1,500).
   if (a === 'admin' && m === 'POST' && b === 'verify' && c2 === 'run') {
     if (!verifierEnabled()) throw new HttpError(400, 'Add BOUNCER_API_KEY in your Render Environment tab first.');
-    if (!verifyJobStatus().running) runVerification().catch((e) => console.error('verify', e.message));
+    const max = Math.max(1, Math.min(5000, Number((await readBody(req)).maxChecks) || Number(process.env.RELAY_VERIFY_MAX || 1500)));
+    if (!verifyJobStatus().running) runVerification({ maxChecks: max }).catch((e) => console.error('verify', e.message));
     return send(res, 202, verifyJobStatus());
   }
   if (a === 'admin' && m === 'POST' && b === 'formats' && c2 === 'run') {
