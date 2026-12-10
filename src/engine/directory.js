@@ -156,7 +156,7 @@ export function deskContactsForCampaign({ beats = [], topicId }) {
     if (!e) continue;
     const ob = Object.keys(o.beats);
     if (!(o.topics[topicId] || beats.some((b) => ob.includes(b)))) continue;
-    out.push({ id: `desk_dir_${o.domain}`, name: `${o.name} news desk`, email: e.address, emailSource: e.source, outlet: o.name, domain: o.domain, beats: ob, tier: 0, timezone: '', recentArticle: null, source: 'directory-desk' });
+    out.push({ id: `desk_dir_${o.domain}`, name: `${o.name} news desk`, email: e.address, emailSource: e.source, outlet: o.name, domain: o.domain, beats: ob, tier: 0, timezone: '', recentArticle: null, source: 'directory-desk', desk: 'newsroom', greetTeam: o.name });
   }
   return out;
 }

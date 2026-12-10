@@ -29,9 +29,11 @@ import { runResearch, researchState, researchEnabled, runTailoring, tailoringSta
 import { searchDirectory, directoryStats, forgetJournalist, directoryCsv, flushDirectory } from './src/engine/directory.js';
 import { currentPlan, PLANS, upgradeUrl } from './src/plans.js';
 import { apolloEnabled, apolloCap } from './src/engine/apollo.js';
-import { listPeople, allTags, peopleStats, tagPeople, removePerson, personById, personKeyOf, fitFor } from './src/engine/people.js';
+import { listPeople, allTags, peopleStats, tagPeople, removePerson, personById, personKeyOf, fitFor, colleaguesOf, editContact } from './src/engine/people.js';
+import { findReportersAt, startInboxUpgrade, inboxJobStatus } from './src/engine/staff.js';
+import { greeting as greetingFor } from './src/engine/inbox.js';
 import { rolesAllowed, previewBrief, websiteSuggestions } from './src/engine/campaign.js';
-import { ensureOutletProfile, ensureRecentArticles, articlesFor, outletProfile, startArticleBackfill, backfillStatus } from './src/engine/profiles.js';
+import { ensureOutletProfile, ensureRecentArticles, articlesFor, outletProfile, startArticleBackfill, backfillStatus, needsArticles } from './src/engine/profiles.js';
 import { allPeople } from './src/engine/people.js';
 import { csvEscape } from './src/util.js';
 import { CHANNELS } from './src/knowledge/channels.js';
@@ -194,10 +196,11 @@ async function journalistCard(id, url) {
   const raw = p?.raw || {};
   const deskArticles = !p ? (camp?.discovery?.sample || []).filter((a) => (a.domain || '').endsWith(domain)).map((a) => ({ title: a.title, url: a.url, date: a.date, topical: true })) : [];
   return {
-    person: p ? { id: p.id, kind: p.kind, name: p.name, outlet: p.outlet, domain: p.domain, email: p.email, emailSource: p.emailSource, provider: p.provider, verifiedAt: p.verifiedAt, sources: p.sources, tags: p.tags, beats: p.beats, title: raw.title || '', profileUrl: raw.profileUrl || '', social: raw.social || {}, recentVia: raw.recentVia || (raw.articles?.length ? 'research' : ''), recentAt: raw.recentAt || '' }
+    person: p ? { id: p.id, kind: p.kind, name: p.name, desk: p.desk || '', greeting: greetingFor(p), unnamed: Boolean(p.unnamed), nameGuessed: Boolean(p.nameGuessed), givenName: p.givenName ?? null, outlet: p.outlet, domain: p.domain, email: p.email, emailSource: p.emailSource, provider: p.provider, verifiedAt: p.verifiedAt, sources: p.sources, tags: p.tags, beats: p.beats, title: raw.title || '', profileUrl: raw.profileUrl || '', social: raw.social || {}, recentVia: raw.recentVia || (raw.articles?.length ? 'research' : ''), recentAt: raw.recentAt || '' }
       : { id, kind: 'desk', name: target.name, outlet: target.outlet, domain, email: target.email, sources: [target.demo ? 'demo' : target.source], tags: [], beats: target.beats || [], recentVia: deskArticles.length ? 'news-search' : '' },
     outlet: outlet || outletProfile(domain, outletName),
     articles: p ? articlesFor(raw, terms) : deskArticles,
+    colleagues: p?.desk || p?.unnamed ? colleaguesOf(p) : [],
     campaign: camp ? { id: camp.id, name: camp.name, locked: Boolean(camp.jobs?.length), inCampaign: Boolean(target), removed, role: target?.role || '', reason: target?.reason || '', score: target?.score ?? null, matchedBeats: target?.matchedBeats || [] } : null,
   };
 }
@@ -323,7 +326,7 @@ async function api(req, res, parts, url) {
     }
     // Latest articles for everyone (background job).
     if (b === 'articles' && m === 'GET') {
-      const missing = allPeople().filter((p) => !p.doNotContact && !p.checkedAt).length;
+      const missing = allPeople().filter((p) => !p.doNotContact && (!p.checkedAt || (p.desk && needsArticles(p)))).length;
       return send(res, 200, { ...backfillStatus(), missing, enabled: process.env.RELAY_OFFLINE !== '1' });
     }
     if (b === 'articles' && m === 'POST') {
@@ -331,6 +334,26 @@ async function api(req, res, parts, url) {
       const body = await readBody(req);
       startArticleBackfill(allPeople, { force: Boolean(body.force) }).catch((e) => console.error('articles', e.message));
       return send(res, 202, backfillStatus());
+    }
+    // Shared inboxes (contact@, newsroom@): find the named reporters at those outlets, in the background.
+    if (b === 'inboxes' && m === 'GET') return send(res, 200, inboxJobStatus());
+    if (b === 'inboxes' && m === 'POST') {
+      if (process.env.RELAY_OFFLINE === '1') throw new HttpError(400, 'Finding reporters needs internet access (RELAY_OFFLINE is set).');
+      return send(res, 202, await startInboxUpgrade(allPeople()));
+    }
+    if (m === 'POST' && b && c2 === 'reporters') {
+      const p = personById(decodeURIComponent(b));
+      if (!p) throw new HttpError(404, 'Journalist not found');
+      if (process.env.RELAY_OFFLINE === '1') throw new HttpError(400, 'Finding reporters needs internet access (RELAY_OFFLINE is set).');
+      const r = await withinMs(findReportersAt({ domain: p.siteDomain || p.domain, outlet: p.outlet, beats: p.beats }), 45000);
+      return send(res, 200, { ...(r || { pending: true }), colleagues: colleaguesOf(personById(p.id)) });
+    }
+    // Your own list: fix a contact's name or outlet.
+    if (m === 'PATCH' && b && decodeURIComponent(b).startsWith('c:')) {
+      const body = await readBody(req);
+      const p = editContact(decodeURIComponent(b), { name: body.name, outlet: body.outlet });
+      if (!p) throw new HttpError(404, 'Contact not found');
+      return send(res, 200, { ok: true, name: p.name, outlet: p.outlet, desk: p.desk });
     }
     if (m === 'POST' && b === 'tags') { const body = await readBody(req); return send(res, 200, { updated: tagPeople(body.ids || [], { add: body.add || [], remove: body.remove || [] }) }); }
     if (m === 'POST' && b === 'do-not-contact') {

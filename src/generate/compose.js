@@ -2,10 +2,14 @@
 // release text, wire package (OP-5) and newsroom HTML (AE-*).
 import { fmtDateTime, escapeHtml, apDate, localParts, zonedToUtc } from '../util.js';
 import { shortNews } from './offline.js';
+import { greeting } from '../engine/inbox.js';
 
-const firstName = (t) => (t.demo ? '' : String(t.name || '').split(/\s+/)[0]);
+// "Hi Anna," for a named reporter; "Hi Maddyness team," for a shared inbox; never "Hi contact,".
+const greet = (t) => greeting(t);
 
 export function defaultOpener(t) {
+  // A shared inbox is read by whoever is on duty: speak to the outlet and its readers, not to "your piece".
+  if (t.desk) return t.recentArticle?.title ? `I saw ${t.outlet}’s recent story, “${t.recentArticle.title}”, so this seemed relevant for your readers.` : `Since ${t.outlet} covers ${String((t.matchedBeats || t.beats || [])[0] || 'this area').replace(/-/g, ' ')}, I thought this would be useful for your readers.`;
   if (t.recentArticle?.title) return `I read your recent ${t.outlet} piece, “${t.recentArticle.title}”, so this seemed relevant to you.`;
   const beat = (t.matchedBeats || t.beats || [])[0] || 'this area';
   return `Since you cover ${beat.replace(/-/g, ' ')} for ${t.outlet}, I thought this would be useful.`;
@@ -35,7 +39,7 @@ export function pitchFor({ target, kind, core, brief, launchAt, exclusiveDeadlin
   const fit60 = (x) => (x.length <= 60 ? x : x.slice(0, 61).replace(/\s+\S*$/, '').replace(/[\s,;:–—-]+$/, ''));
   const tSubject = tailored?.subject ? fit60(`${prefix}${tailored.subject}`) : '';
 
-  if (kind === 'commentary') return commentaryPitch({ target, brief, tailored, footer, greeting: firstName(target) ? `Hi ${firstName(target)},` : 'Hi,' });
+  if (kind === 'commentary') return commentaryPitch({ target, brief, tailored, footer, greeting: greet(target) });
   const ask = {
     exclusive: `I’d like to offer ${target.outlet} this as an exclusive before the public announcement on ${fmtDateTime(launch, tz)}. If you’re interested, please reply by ${fmtDateTime(new Date(exclusiveDeadline), tz)}; after that I’ll offer it elsewhere. ${brief.spokesperson.name} can do an interview before then.`,
     embargo: `This is under embargo until ${fmtDateTime(launch, tz)}. Could I set up a 15-minute call with ${brief.spokesperson.name} before then? Embargoed release and fact sheet on request.`,
@@ -43,7 +47,7 @@ export function pitchFor({ target, kind, core, brief, launchAt, exclusiveDeadlin
     statement: `Our full statement is at ${newsroomUrl}. ${brief.spokesperson.name} can answer questions on the record.`,
   }[kind];
 
-  const greeting = firstName(target) ? `Hi ${firstName(target)},` : 'Hi,';
+  const greeting = greet(target);
   const body = [
     greeting,
     '',
@@ -91,7 +95,7 @@ function commentaryPitch({ target, brief, tailored, greeting, footer = '' }) {
 
 export function followUpFor({ target, core, brief, newsroomUrl, footer = '' }) {
   const sn = shortNews(core.headline || core.news, 54, core.parsed);
-  const greeting = firstName(target) ? `Hi ${firstName(target)},` : 'Hi,';
+  const greeting = greet(target);
   return {
     subject: `Re: ${sn}`,
     body: `${greeting}\n\nA quick follow-up with one new detail: ${core.followUpDetail}\n\nEverything is here: ${newsroomUrl}. Happy to set up time with ${brief.spokesperson.name}.\n\nThanks,\n${brief.sender.name || brief.contact.name}\n\nNot a fit? Reply “no thanks” and I won’t follow up again.${footer ? `\n\n${footer}` : ''}`,

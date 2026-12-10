@@ -10,18 +10,23 @@ import { currentUser, userFile, readJson, writeJson } from '../store.js';
 let mxCache = null, mxAt = 0;
 const harvestMx = () => { if (!mxCache || Date.now() - mxAt > 60000) { mxCache = loadHarvest().mx || {}; mxAt = Date.now(); } return mxCache; };
 import { loadJournalists, saveJournalists, usableEmail, isStale, forgetJournalist } from './directory.js';
-import { findOutlet } from './targeting.js';
+import { findOutlet, outletNamer } from './targeting.js';
 import { outletFacts } from './profiles.js';
 import { parseQuery, matchesQuery } from '../knowledge/search-terms.js';
+import { identify } from './inbox.js';
+import { registrable } from './research.js';
 
 const cleanTags = (tags) => [...new Set((tags || []).map((t) => String(t).trim()).filter(Boolean).map((t) => t.slice(0, 40)))].slice(0, 20);
 
-function fromContact(c, supp) {
+function fromContact(c, supp, outletOf = outletNamer()) {
+  const { outlet, known } = outletOf(c);
+  const who = identify({ name: c.name, email: c.email, outlet, outletKnown: known });
   return {
-    id: `c:${c.id}`, kind: 'contact', siteDomain: c.siteDomain || '', checkedAt: c.recentAt || '', name: c.name, outlet: c.outlet || findOutlet(c.domain)?.name || c.domain, domain: c.domain,
+    id: `c:${c.id}`, kind: 'contact', siteDomain: c.siteDomain || '', checkedAt: c.recentAt || '', name: who.name, outlet, domain: c.domain,
+    desk: who.desk, unnamed: who.unnamed, nameGuessed: who.nameGuessed, greetTeam: who.greetTeam, givenName: c.name || '',
     email: c.email, emailSource: '', provider: 'list', verifiedAt: '', stale: false,
     sources: ['list'], beats: c.beats || [], topics: [], tags: c.tags || [],
-    latestArticle: c.recentArticles?.[0] || c.recentArticle || null, outletLine: outletFacts(c.domain), doNotContact: isSuppressed(c.email, supp), raw: c,
+    latestArticle: c.recentArticles?.[0] || c.recentArticle || null, recentVia: c.recentVia || '', outletLine: outletFacts(c.domain), doNotContact: isSuppressed(c.email, supp), raw: c,
   };
 }
 
@@ -49,7 +54,8 @@ export function allPeople() {
   const supp = loadSuppression();
   const jp = allPrefs();
   const withPrefs = (p) => { const x = p.email && jp[p.email.toLowerCase()]; if (x) p.prefs = { claimed: true, notes: x.notes || '', beats: x.beats || [], avoid: x.avoid || [], cap: x.cap || 1, embargo: x.embargo !== false, exclusives: x.exclusives !== false, bestTime: x.bestTime || 'any', pausedUntil: x.pausedUntil || '' }; return p; };
-  const out = loadContacts().map((c) => fromContact(c, supp));
+  const outletOf = outletNamer();
+  const out = loadContacts().map((c) => fromContact(c, supp, outletOf));
   const byEmail = new Map(out.map((p) => [p.email.toLowerCase(), p]));
   const ov = loadOverlay();
   const hidden = new Set(ov?.hidden || []);
@@ -67,7 +73,25 @@ export function allPeople() {
     }
     out.push(p);
   }
+  // Shared inboxes: how many named, reachable reporters Relay knows at the same outlet.
+  if (out.some((p) => p.desk)) {
+    const named = new Map();
+    for (const p of out) if (p.kind === 'journalist' && p.email && !p.doNotContact) { const k = registrable(p.domain || ''); named.set(k, (named.get(k) || 0) + 1); }
+    for (const p of out) if (p.desk) p.colleagues = Math.max(named.get(registrable(p.domain || '')) || 0, p.siteDomain ? named.get(registrable(p.siteDomain)) || 0 : 0);
+  }
   return out.map(withPrefs);
+}
+
+// Named reporters Relay knows at a shared inbox's outlet (same site), best first: verified, then most recent work.
+export function colleaguesOf(p, { limit = 8 } = {}) {
+  if (!p?.domain) return [];
+  const sites = new Set([registrable(p.domain), p.siteDomain ? registrable(p.siteDomain) : ''].filter(Boolean));
+  const when = (x) => String(x.latestArticle?.date || '');
+  return allPeople()
+    .filter((x) => x.kind === 'journalist' && x.id !== p.id && x.alsoId !== p.id && x.email && !x.doNotContact && sites.has(registrable(x.domain || '')))
+    .sort((a, b) => (b.verifiedIn?.length ? 1 : 0) - (a.verifiedIn?.length ? 1 : 0) || when(b).localeCompare(when(a)))
+    .slice(0, limit)
+    .map((x) => ({ id: x.id, name: x.name, title: x.raw?.title || '', beats: x.beats.slice(0, 3), latestArticle: x.latestArticle, verified: Boolean(x.verifiedIn?.length) }));
 }
 
 export function personById(id) {
@@ -103,7 +127,7 @@ export function listPeople({ zone = '', verifiedIn = '', q = '', source = '', ta
   if (s) {
     // Meaning-based: "France" = "French" = .fr domains; "AI" = "artificial intelligence"; plurals and accents ignored.
     const needs = parseQuery(s);
-    base = base.filter((p) => matchesQuery(needs, [p.name, p.outlet, p.email, p.domain, p.siteDomain, p.tags.join(' '), p.beats.join(' '), p.topics.join(' '), p.outletLine, p.latestArticle?.title, ...(p.raw?.recent || p.raw?.recentArticles || []).map((a) => a.title)].join(' '), [p.email, p.domain, p.siteDomain]));
+    base = base.filter((p) => matchesQuery(needs, [p.name, p.desk ? `${p.desk} shared inbox` : '', p.outlet, p.email, p.domain, p.siteDomain, p.tags.join(' '), p.beats.join(' '), p.topics.join(' '), p.outletLine, p.latestArticle?.title, ...(p.raw?.recent || p.raw?.recentArticles || []).map((a) => a.title)].join(' '), [p.email, p.domain, p.siteDomain]));
   }
   const covers = (p) => [...new Set([...p.topics, ...p.beats])];
   const hasTag = (p) => !tag || p.tags.includes(tag);
@@ -142,8 +166,21 @@ export function peopleStats() {
     apollo: all.filter((p) => p.sources.includes('apollo') && !p.doNotContact).length,
     withEmail: all.filter((p) => p.email && !p.doNotContact).length,
     stale: all.filter((p) => p.stale).length,
+    sharedInboxes: all.filter((p) => p.desk && !p.doNotContact).length,
+    sharedWithReporters: all.filter((p) => p.desk && !p.doNotContact && p.colleagues > 0).length,
     doNotContact: all.filter((p) => p.doNotContact).length,
   };
+}
+
+// Your own list: correct a contact's name or outlet (e.g. "contact" → the editor who reads that inbox).
+export function editContact(id, { name, outlet } = {}) {
+  const all = loadContacts();
+  const c = all.find((x) => `c:${x.id}` === id);
+  if (!c) return null;
+  if (name !== undefined) c.name = String(name).trim().replace(/\s+/g, ' ').slice(0, 80);
+  if (outlet !== undefined) c.outlet = String(outlet).trim().replace(/\s+/g, ' ').slice(0, 80);
+  saveContacts(all);
+  return personById(id);
 }
 
 // Add/remove tags on many people at once.

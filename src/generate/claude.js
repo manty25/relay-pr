@@ -44,7 +44,7 @@ Hard rules (each maps to the house standards):
 - Social: native copy per platform, all different. Include the literal token {link} exactly once in each. X ≤ 230 chars before the link, Bluesky ≤ 250, Threads ≤ 450, Mastodon ≤ 450, LinkedIn: hook line ≤ 200 chars then short paragraphs. Hashtags: ≤ 2 on X/Bluesky/Threads, ≤ 3 on LinkedIn/Mastodon. (SO-1..SO-4)
 - Newsletter: subject ≤ 55 chars; body ≤ 150 words with {link} once.
 - pitchCore: "news" is one sentence stating the news; "detail" one sentence with the most concrete supporting fact; "whyItMatters" one sentence on why readers of trade/national press would care, grounded in the facts; "followUpDetail" one NEW fact or asset not in news/detail for a follow-up. Combined ≤ 90 words. (PT-1, PT-4, PT-8)
-- openers: one per target id given. One sentence that shows you know the reporter's coverage: reference their recent article title if given, otherwise their beat and outlet. Never flatter, never claim you are a fan. (PT-3)
+- openers: one per target id given. One sentence that shows you know the reporter's coverage: reference their recent article title if given, otherwise their beat and outlet. For a sharedInbox target (an outlet's general address, no named reporter) speak to the outlet and its readers, never "your piece". Never flatter, never claim you are a fan. (PT-3)
 - statement: only for crisis topics, otherwise "". advisory: only for events (WHAT/WHEN/WHERE/WHO/WHY lines), otherwise "".
 Write in clear, concrete, plain English.`;
 
@@ -72,7 +72,7 @@ async function call(messages) {
 
 function promptFor({ brief, analysis, factSheet, targets, launchAt, site }) {
   const topic = TOPIC_BY_ID[analysis.topic.id];
-  const tgt = targets.slice(0, 40).map((t) => ({ targetId: t.id, outlet: t.outlet, beats: t.matchedBeats, recentArticle: t.recentArticle?.title || null }));
+  const tgt = targets.slice(0, 40).map((t) => ({ targetId: t.id, outlet: t.outlet, beats: t.matchedBeats, recentArticle: t.recentArticle?.title || null, ...(t.desk ? { sharedInbox: true } : {}) }));
   return `Write the campaign assets for this announcement.
 
 <brief>
@@ -329,7 +329,7 @@ export async function tailorPitch({ story, reporter, outlet, articles, stage }) 
 ${story.facts.slice(0, 14).map((f) => `- ${f}`).join('\n')}
 </facts>
 </story>
-<reporter name="${reporter.name}" outlet="${reporter.outlet}" beats="${(reporter.beats || []).join(', ')}">${reporter.notes ? `\n<their_own_note_to_pr_people>${reporter.notes}</their_own_note_to_pr_people>\n` : ''}</reporter>
+<reporter name="${reporter.name}" outlet="${reporter.outlet}" beats="${(reporter.beats || []).join(', ')}"${reporter.desk ? ' kind="shared inbox: the outlet\'s general address, read by whoever is on duty; its articles are the outlet\'s, not one person\'s"' : ''}>${reporter.notes ? `\n<their_own_note_to_pr_people>${reporter.notes}</their_own_note_to_pr_people>\n` : ''}</reporter>
 <outlet name="${reporter.outlet}">${outlet?.summary || outlet?.line || ''}${outlet?.audience ? `\nReaders: ${outlet.audience}` : ''}</outlet>
 <recent_articles>
 ${arts}

@@ -596,7 +596,16 @@ const srcKey = (t) => (t.demo ? 'demo' : t.source || 'import');
 let cardLayer = null;
 const closeCard = () => { if (cardLayer) { cardLayer.remove(); cardLayer = null; } };
 const shortLine = (l) => (l || '').split(' · ').slice(0, 3).join(' · ');
-const VIA = { 'author-page': 'From their author page', research: 'Found by Relay research', 'name-search': 'Found by a news search for their name — check the byline', 'news-search': 'Recent coverage at this outlet' };
+const VIA = { 'author-page': 'From their author page', research: 'Found by Relay research', 'name-search': 'Found by a news search for their name — check the byline', 'news-search': 'Recent coverage at this outlet', 'outlet-feed': 'The outlet’s latest stories — this is a shared inbox, so there’s no byline of its own' };
+const INBOX_TIP = 'A shared address (like contact@ or newsroom@) read by whoever is on duty, not a named reporter. Relay greets the team in pitches and ranks named reporters at the same outlet first.';
+// Under a name in a list: what kind of address this is, and for shared inboxes, the named reporters Relay knows there.
+function whoNote(p) {
+  if (p.desk) return h('div', { class: 'small whonote' }, h('span', { class: 'badge inbox', title: INBOX_TIP }, 'Shared inbox'), ' ',
+    p.colleagues ? h('button', { class: 'link', type: 'button', onclick: () => openCard(p.id) }, `${p.colleagues} named reporter${p.colleagues === 1 ? '' : 's'} here →`) : h('span', { class: 'muted' }, 'No named reporter yet'));
+  if (p.unnamed) return h('div', { class: 'small whonote' }, h('span', { class: 'badge', title: 'Your list has no name for this address. Open it to add one; pitches say “Hi,” until then.' }, 'No name'), ' ', h('span', { class: 'muted' }, p.outlet));
+  if (p.nameGuessed) return h('div', { class: 'small muted', title: 'Your list had no name for this address, so Relay read it from the address (first.last). Open to correct it.' }, `${p.outlet} · name from address`);
+  return null;
+}
 
 async function openCard(id, campaignId, { refresh = false } = {}) {
   closeCard();
@@ -621,12 +630,45 @@ async function openCard(id, campaignId, { refresh = false } = {}) {
         : cp.removed ? h('button', { class: 'btn acc sm', type: 'button', onclick: () => act({ restore: [id] }, `Restored ${p.name}`) }, 'Restore')
           : p.kind !== 'desk' && p.email ? h('button', { class: 'btn acc sm', type: 'button', onclick: () => act({ add: [id] }, `Added ${p.name}`) }, 'Add to campaign') : null) : null;
   const outletUrl = `https://${o.domain}`;
+  // Your own contacts: correct the name or outlet (e.g. the editor who reads contact@).
+  const editable = p.kind === 'contact' && p.id.startsWith('c:');
+  const nameIn = h('input', { type: 'text', value: p.desk || p.unnamed ? '' : p.givenName || p.name, placeholder: p.desk ? 'e.g. the editor who reads this inbox' : 'First and last name', 'aria-label': 'Name' });
+  const outletIn = h('input', { type: 'text', value: p.outlet, 'aria-label': 'Outlet' });
+  const editForm = editable ? h('form', { class: 'editwho', hidden: !p.unnamed, onsubmit: async (e) => {
+    e.preventDefault();
+    await api(`people/${encodeURIComponent(id)}`, { method: 'PATCH', body: { name: nameIn.value, outlet: outletIn.value } });
+    toast('Saved'); reload(); if (state.view === 'journalists') viewJournalists();
+  } }, h('label', { class: 'f' }, 'Name', nameIn), h('label', { class: 'f' }, 'Outlet', outletIn), h('div', { class: 'row', style: 'gap:8px' }, h('button', { class: 'btn pri sm', type: 'submit' }, 'Save'), p.unnamed ? null : h('button', { class: 'btn ghost sm', type: 'button', onclick: () => { editForm.hidden = true; editLink.hidden = false; } }, 'Cancel'))) : null;
+  const editLink = editable ? h('button', { class: 'link', type: 'button', hidden: Boolean(p.unnamed), onclick: () => { editForm.hidden = false; editLink.hidden = true; nameIn.focus(); } }, p.desk ? 'Know who reads it? Add their name' : 'Edit name or outlet') : null;
+  // Shared inboxes and unnamed addresses: who's behind them, and the named reporters Relay knows there.
+  const cols = d.colleagues || [];
+  const findBtn = h('button', { class: 'btn pri sm', type: 'button', onclick: (e) => busy(e.currentTarget, `Reading ${p.outlet}’s latest stories…`, () => api(`people/${encodeURIComponent(id)}/reporters`, { method: 'POST', body: {} })).then((r) => { toast(r.pending ? 'Still looking — check back in a minute' : r.reporters ? `Found ${r.reporters} named reporter${r.reporters === 1 ? '' : 's'} at ${p.outlet}` : `No bylines found on ${o.domain}`); reload(); if (state.view === 'journalists') viewJournalists(); }) }, `Find reporters at ${p.outlet}`);
+  const swap = (x) => (cp && !cp.locked ? (cp.inCampaign
+    ? h('button', { class: 'btn acc sm', type: 'button', onclick: () => act({ add: [x.id], remove: [id] }, `${x.name} replaces the shared inbox`) }, 'Use instead')
+    : h('button', { class: 'btn ghost sm', type: 'button', onclick: () => act({ add: [x.id] }, `Added ${x.name}`) }, 'Add to campaign')) : null);
+  const inboxSec = p.desk || p.unnamed ? h('section', { class: 'cardsec inboxsec' },
+    h('h4', {}, p.desk ? 'Who reads this inbox' : 'Who is this?'),
+    p.desk
+      ? h('p', { class: 'small', style: 'margin:10px 0 0' }, `${p.email} is ${p.outlet}’s ${p.desk}: whoever is on duty reads it. Pitches to it open with “${p.greeting || 'Hello,'}”, and named reporters at ${p.outlet} rank above it. A reporter who covers your topic is far likelier to reply.`)
+      : h('p', { class: 'small', style: 'margin:10px 0 0' }, `Your list has no name for ${p.email}, so pitches open with “Hi,”. Add the name and Relay uses it.`),
+    cols.length ? h('div', {}, h('div', { class: 'eyebrow', style: 'margin-top:16px' }, `Named reporters at ${p.outlet}`),
+      h('ul', { class: 'colleagues' }, ...cols.map((x) => h('li', {},
+        h('div', {}, h('button', { class: 'namebtn', type: 'button', onclick: () => openCard(x.id, campaignId) }, x.name), x.verified ? [' ', badge('Verified', 'ok')] : null,
+          x.title || x.beats.length ? h('div', { class: 'small muted' }, [x.title, x.beats.map(coverLabel).join(', ')].filter(Boolean).join(' · ')) : null,
+          x.latestArticle ? h('div', { class: 'small lastwrote' }, `Wrote${x.latestArticle.date ? ` ${fmt.rel(x.latestArticle.date)}` : ''}: “${String(x.latestArticle.title).slice(0, 70)}”`) : null),
+        swap(x)))))
+      : p.desk ? h('div', { style: 'margin-top:14px' }, findBtn, h('div', { class: 'small muted', style: 'margin-top:6px' }, `Relay reads ${p.outlet}’s newest stories for bylines, then each reporter’s author page for the address the outlet publishes. Takes up to a minute.`)) : null,
+    editLink ? h('div', { style: 'margin-top:12px' }, editLink) : null, editForm) : null;
   body.replaceChildren(...[
     h('header', { class: 'cardhead' },
       h('div', { class: 'src' }, ...srcBadges, ...p.tags.map((t) => badge(t))),
       h('h2', {}, p.name),
-      h('div', { class: 'muted' }, [p.title, p.outlet].filter(Boolean).join(' · '))),
+      p.desk ? h('div', { class: 'muted' }, h('span', { class: 'badge inbox', title: INBOX_TIP }, 'Shared inbox'), ' ', p.email)
+        : h('div', { class: 'muted' }, [p.title, p.outlet, p.nameGuessed ? 'name read from the address' : ''].filter(Boolean).join(' · ')),
+      !p.desk && !p.unnamed && editLink ? h('div', { style: 'margin-top:6px' }, editLink) : null,
+      !p.desk && !p.unnamed ? editForm : null),
     campaignBox,
+    inboxSec,
     h('section', { class: 'cardsec' }, h('h4', {}, 'The outlet', h('a', { href: outletUrl, target: '_blank', rel: 'noopener' }, `${o.domain} ↗`)),
       h('div', { class: 'serif', style: 'font-size:22px;margin-top:10px' }, o.name),
       o.line ? h('div', { class: 'small muted', style: 'margin-top:2px' }, o.line) : null,
@@ -634,7 +676,7 @@ async function openCard(id, campaignId, { refresh = false } = {}) {
       o.audience ? h('div', { class: 'small' }, h('strong', {}, 'Readers: '), o.audience) : null,
       o.pitchTip ? h('div', { class: 'tip' }, h('strong', {}, 'What fits: '), o.pitchTip) : null,
       o.summary ? h('div', { class: 'small muted', style: 'margin-top:6px' }, `Summary written by Claude from the site’s description and recent headlines${o.summaryAt ? `, ${o.summaryAt.slice(0, 10)}` : ''}.`) : null),
-    h('section', { class: 'cardsec' }, h('h4', {}, p.kind === 'desk' ? 'Recent coverage at this outlet' : 'Recent articles', p.kind !== 'desk' ? h('button', { class: 'link', type: 'button', onclick: () => openCard(id, campaignId, { refresh: true }) }, 'Refresh') : null),
+    h('section', { class: 'cardsec' }, h('h4', {}, p.kind === 'desk' ? 'Recent coverage at this outlet' : p.desk ? `${p.outlet}’s latest stories` : 'Recent articles', p.kind !== 'desk' ? h('button', { class: 'link', type: 'button', onclick: () => openCard(id, campaignId, { refresh: true }) }, 'Refresh') : null),
       articles.length ? h('ol', { class: 'arts' }, ...articles.map((a) => h('li', {},
         h('span', { class: 'when' }, a.date ? fmt.rel(a.date) : ''),
         h('span', {}, a.url ? h('a', { href: a.url, target: '_blank', rel: 'noopener' }, a.title, ' ↗') : a.title, a.topical ? [' ', badge('On topic', 'ok')] : null))))
@@ -694,9 +736,9 @@ async function media(c) {
       return h('tr', {},
         h('td', { class: 'pick' }, h('input', { type: 'checkbox', checked: true, disabled: locked, 'aria-label': `Keep ${t.name} in this campaign`, onchange: () => selectionPatch(c, { remove: [k] }, `Removed ${t.name}`) })),
         h('td', {}, h('button', { class: 'namebtn o', type: 'button', onclick: () => openCard(k, c.id) }, t.demo ? t.outlet : t.name),
-          h('div', { class: 'small muted' }, t.demo ? 'News desk' : t.outlet, t.outletLine ? h('span', {}, ` · ${shortLine(t.outletLine).split(' · ').slice(0, 2).join(' · ')}`) : null),
+          h('div', { class: 'small muted' }, t.demo ? 'News desk' : t.desk ? h('span', { class: 'badge inbox', title: INBOX_TIP }, 'Shared inbox') : t.outlet, t.outletLine ? h('span', {}, ` · ${shortLine(t.outletLine).split(' · ').slice(0, 2).join(' · ')}`) : null),
           t.prefs?.claimed ? h('div', { class: 'small jnote' }, badge('Set their own preferences', 'ok'), t.prefs.notes ? ` “${t.prefs.notes}”` : '') : null,
-          t.recentArticle && !t.demo ? h('div', { class: 'small lastwrote' }, `Wrote${t.recentArticle.date ? ` ${fmt.rel(t.recentArticle.date)}` : ''}: “${t.recentArticle.title.slice(0, 70)}”`) : null),
+          t.recentArticle && !t.demo ? h('div', { class: 'small lastwrote' }, `${t.desk ? `${t.outlet} published` : 'Wrote'}${t.recentArticle.date ? ` ${fmt.rel(t.recentArticle.date)}` : ''}: “${t.recentArticle.title.slice(0, 70)}”`) : null),
         h('td', {}, h('div', { class: 'small' }, t.email), h('div', { class: 'src' }, badge(sl, sk), t.manual ? badge('Added by you') : null,
           null)),
         h('td', {}, roleSel),
@@ -873,6 +915,31 @@ async function viewJournalists() {
         h('button', { class: 'btn pri sm', type: 'button', onclick: (e) => busy(e.currentTarget, 'Starting…', () => api('people/articles', { method: 'POST', body: {} })).then((r) => { drawArts({ ...r, enabled: true }); pollArts(); }) }, 'Find latest articles')));
     } else artBanner.replaceChildren();
   };
+  // Shared inboxes in your list (contact@, newsroom@): offer to find the named reporters behind them.
+  const inboxBanner = h('div', {});
+  const drawInbox = (st) => {
+    const n = data.stats.sharedInboxes || 0;
+    if (!n || show === 'dnc') return inboxBanner.replaceChildren();
+    const ready = data.stats.sharedWithReporters || 0;
+    if (st?.running) return inboxBanner.replaceChildren(h('div', { class: 'research', style: 'margin:18px 0 0' },
+      h('div', {}, h('div', { class: 't', style: 'font-size:19px' }, 'Looking for the reporters behind your shared inboxes…'),
+        h('div', { class: 'small muted', style: 'margin-top:4px' }, `${st.done} of ${st.total} outlets read · ${st.reporters} named reporter${st.reporters === 1 ? '' : 's'} found so far. You can keep working.`),
+        h('div', { class: 'meter' }, h('span', { style: `width:${st.total ? Math.round((st.done / st.total) * 100) : 3}%` }))), null));
+    const left = n - ready;
+    inboxBanner.replaceChildren(h('div', { class: 'research inboxnote', style: 'margin:18px 0 0' },
+      h('div', {}, h('div', { class: 't', style: 'font-size:19px' }, `${n} ${n === 1 ? 'contact in your list is a shared inbox' : 'contacts in your list are shared inboxes'}`),
+        h('div', { class: 'small muted', style: 'margin-top:4px' }, 'Addresses like contact@ or newsroom@ reach whoever is on duty, so Relay shows them under the outlet’s name and greets the team. A named reporter who covers your topic is far likelier to reply. ',
+          ready ? `${ready} already ${ready === 1 ? 'has' : 'have'} named reporters in Relay: open ${ready === 1 ? 'it' : 'one'} to see them.` : ''),
+        st?.finishedAt && !st.running ? h('div', { class: 'small', style: 'margin-top:4px' }, `Last search found ${st.reporters} named reporter${st.reporters === 1 ? '' : 's'} (${st.withEmail} with a published address).`) : null),
+      left > 0 ? h('button', { class: 'btn pri sm', type: 'button', onclick: (e) => busy(e.currentTarget, 'Starting…', () => api('people/inboxes', { method: 'POST', body: {} })).then((r) => { drawInbox(r); pollInbox(); }) }, `Find named reporters${left < n ? ` (${left} outlet${left === 1 ? '' : 's'})` : ''}`) : null));
+  };
+  let inboxTimer = null;
+  const pollInbox = () => { clearTimeout(inboxTimer); inboxTimer = setTimeout(async () => {
+    if (state.view !== 'journalists') return;
+    const st = await api('people/inboxes').catch(() => null);
+    if (st?.running) { drawInbox(st); pollInbox(); } else viewJournalists();
+  }, 3000); };
+  if (data.stats.sharedInboxes) api('people/inboxes').then((st) => { drawInbox(st); if (st?.running) pollInbox(); }).catch(() => drawInbox(null));
   let artTimer = null;
   const pollArts = () => { clearTimeout(artTimer); artTimer = setTimeout(async () => {
     if (state.view !== 'journalists') return;
@@ -926,6 +993,7 @@ async function viewJournalists() {
     h('div', { class: 'statrow' }, fig('Journalists', data.stats.total, 'you can pitch'), fig('From your list', data.stats.list, 'uploaded by you'), fig('Researched', data.stats.research, 'found by Relay'), fig('Need re-checking', data.stats.stale, 'verified over 12 months ago')),
     params.get('verified') || params.get('zone') ? h('div', { class: 'banner', style: 'margin-top:16px' }, `Showing verified ${ZONE[params.get('zone')] || ''} journalists${params.get('verified') ? ` for ${catLabel(params.get('verified'))}` : ''}: each has a working address and a bylined article on the topic in the last 2 years. `, h('a', { href: '#/journalists' }, 'Show everyone')) : null,
     importPanel,
+    inboxBanner,
     artBanner,
     h('div', { class: 'row', style: 'margin:22px 0 10px;gap:12px' }, h('div', { style: 'flex:1;min-width:220px' }, q), h('div', { style: 'width:190px' }, tagSel), h('div', { style: 'width:230px' }, topicSel)),
     h('div', { class: 'spread', style: 'align-items:center' }, srcChips,
@@ -938,7 +1006,8 @@ async function viewJournalists() {
         const s = p.sources.includes('list') ? SRC.list : SRC.research;
         return h('tr', {},
           h('td', { class: 'pick' }, h('input', { type: 'checkbox', class: 'prow', value: p.id, 'aria-label': `Select ${p.name}`, onchange: (e) => { e.target.checked ? sel.add(p.id) : sel.delete(p.id); refreshBulk(); } })),
-          h('td', {}, h('button', { class: 'namebtn o', type: 'button', onclick: () => openCard(p.id) }, p.name), h('div', { class: 'small muted' }, p.outlet), p.outletLine ? h('div', { class: 'small muted' }, shortLine(p.outletLine)) : null),
+          h('td', {}, h('button', { class: 'namebtn o', type: 'button', onclick: () => openCard(p.id) }, p.name), whoNote(p),
+            p.desk || p.unnamed || p.nameGuessed ? null : h('div', { class: 'small muted' }, p.outlet), p.outletLine ? h('div', { class: 'small muted' }, shortLine(p.outletLine)) : null),
           h('td', {}, p.email ? h('div', { class: 'small' }, p.email) : h('span', { class: 'small muted' }, 'No address yet'),
             h('div', { class: 'src' }, badge(s[0], s[1]), p.sources.length > 1 ? badge('+ researched', 'ok') : null, p.stale ? badge('re-check', 'warn') : null,
               p.verifiedIn?.length ? h('span', { class: 'badge ok', title: `Verified for ${p.verifiedIn.map(catLabel).join(', ')}` }, `Verified · ${ZONE[p.zone] || ''}`) : null,
@@ -947,7 +1016,7 @@ async function viewJournalists() {
             ? [h('a', { href: p.coverage[params.get('verified')].url, target: '_blank', rel: 'noopener' }, `“${p.coverage[params.get('verified')].title.slice(0, 60)}”`), h('div', {}, fmt.rel(p.coverage[params.get('verified')].date))]
             : [...p.topics, ...p.beats.slice(0, 3)].map(catLabel).join(', ') || '—'),
           h('td', {}, h('div', { class: 'tags' }, ...p.tags.map((t) => h('button', { class: 'badge tagchip', type: 'button', title: `Show everyone tagged ${t}`, onclick: () => setParam('tag', t) }, t)))),
-          h('td', { class: 'small' }, p.latestArticle ? [p.latestArticle.url ? h('a', { href: p.latestArticle.url, target: '_blank', rel: 'noopener' }, p.latestArticle.title.slice(0, 64)) : p.latestArticle.title.slice(0, 64), p.latestArticle.date ? h('div', { class: 'muted' }, fmt.rel(p.latestArticle.date)) : null] : arts?.running && !p.checkedAt ? h('span', { class: 'muted' }, 'Looking…') : p.checkedAt ? h('span', { class: 'muted' }, 'None found') : '—'),
+          h('td', { class: 'small' }, p.latestArticle ? [p.latestArticle.url ? h('a', { href: p.latestArticle.url, target: '_blank', rel: 'noopener' }, p.latestArticle.title.slice(0, 64)) : p.latestArticle.title.slice(0, 64), h('div', { class: 'muted' }, [p.desk ? `${p.outlet}’s latest` : '', p.latestArticle.date ? fmt.rel(p.latestArticle.date) : ''].filter(Boolean).join(' · '))] : arts?.running && (!p.checkedAt || p.desk) ? h('span', { class: 'muted' }, 'Looking…') : p.checkedAt ? h('span', { class: 'muted' }, 'None found') : '—'),
           h('td', {}, h('button', { class: 'link', type: 'button', onclick: () => removeOne(p) }, p.kind === 'contact' ? 'Remove' : (isAdmin() || !state.me?.accounts) ? 'Forget' : 'Hide')));
       }))))
       : h('div', { class: 'empty' }, h('h2', {}, data.stats.total || show === 'dnc' ? 'Nobody matches' : 'No journalists yet'), h('p', {}, data.stats.total || show === 'dnc' ? 'Try another search or filter.' : 'Import your contact list above, or build a campaign — Relay researches the reporters who cover your topic and adds them here.')),

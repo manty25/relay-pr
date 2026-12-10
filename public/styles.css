@@ -515,3 +515,17 @@ details.dbstatus > summary { font-weight: 500; }
 
 .jnote { color: var(--ink2); font-style: italic; }
 .jnote .badge { font-style: normal; margin-right: 4px; }
+
+/* Shared inboxes (contact@, newsroom@) and unnamed contacts */
+.badge.inbox { background: var(--warn-soft); color: var(--warn); height: 22px; font-size: 11.5px; cursor: help; }
+.whonote { margin-top: 3px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
+.whonote .link { font-size: 13px; }
+.inboxsec { background: var(--sunk); }
+.colleagues { list-style: none; margin: 8px 0 0; padding: 0; }
+.colleagues li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--rule); }
+.colleagues li:first-child { border-top: 0; }
+.colleagues .namebtn { font-size: 16px; }
+.colleagues .btn { flex: none; }
+.editwho { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; align-items: end; }
+.editwho .row { grid-column: 1 / -1; }
+@media (max-width: 520px) { .editwho { grid-template-columns: 1fr; } }

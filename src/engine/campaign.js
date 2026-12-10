@@ -346,7 +346,7 @@ export async function runTailoring(cid, { fetchImpl, delayMs, tailor = llmAvaila
             const core = c.writerOutput?.pitchCore || {};
             const r = await tailor({
               story: { news: core.news || c.brief.news, detail: core.detail, whyItMatters: core.whyItMatters, facts: buildFactSheet(c.brief).facts.map((f) => f.text) },
-              reporter: { name: t.demo ? `${t.outlet} news desk` : t.name, outlet: t.outlet, beats: t.beats || [], notes: t.prefs?.notes || '' },
+              reporter: { name: t.demo ? `${t.outlet} news desk` : t.name, outlet: t.outlet, beats: t.beats || [], notes: t.prefs?.notes || '', desk: Boolean(t.desk || t.demo || t.source === 'directory-desk') },
               outlet: prof, articles, stage: stageFor(c, t),
             });
             if (r.usage) { usage.input_tokens += r.usage.input_tokens; usage.output_tokens += r.usage.output_tokens; }

@@ -195,7 +195,7 @@ export function parseFeed(xml, base) {
   return items;
 }
 
-function feedUrls(html, base) {
+export function feedUrls(html, base) {
   const out = [];
   for (const m of String(html || '').matchAll(/<link\b[^>]*>/gi)) {
     if (/alternate/i.test(attr(m[0], 'rel')) && /rss|atom/i.test(attr(m[0], 'type'))) { try { out.push(new URL(attr(m[0], 'href'), base).toString()); } catch { /* skip */ } }
@@ -293,8 +293,9 @@ export const matchesTopic = (item, terms, place) => {
   return terms.some((term) => term.split(/[^a-z]+/i).map(stem).filter((x) => x.length >= 4).some((x) => have.has(x)));
 };
 
-async function researchOutlet(o, ctx, fetcher) {
-  const { terms, place, plan, articles: indexArticles, log } = ctx;
+// ctx.anyTopic: take the outlet's newest stories whatever they cover (to find who writes there at all).
+export async function researchOutlet(o, ctx, fetcher) {
+  const { terms, place, plan, articles: indexArticles, log, anyTopic = false, maxArticles = 3 } = ctx;
   const origin = `https://${o.domain}`;
   const home = await fetcher.get(origin + '/');
   let headlines = [];
@@ -306,12 +307,14 @@ async function researchOutlet(o, ctx, fetcher) {
       if (!xml || !/<(rss|feed|rdf)/i.test(xml)) continue;
       const items = parseFeed(xml, f);
       headlines = items.slice(0, 10).map((i) => i.title).filter(Boolean);
-      cands.push(...items.filter((i) => matchesTopic(i, terms, place)));
+      cands.push(...items.filter((i) => anyTopic || matchesTopic(i, terms, place)));
       break;
     }
   }
+  // No feed: the newest article links on the home page.
+  if (anyTopic && !cands.length && home) cands.push(...articleLinks(home, origin + '/', o.domain, maxArticles + 2));
   const seen = new Set();
-  const articles = cands.filter((a) => !seen.has(a.url) && seen.add(a.url)).sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 3);
+  const articles = cands.filter((a) => !seen.has(a.url) && seen.add(a.url)).sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, maxArticles);
 
   const people = new Map();
   for (const a of articles) {

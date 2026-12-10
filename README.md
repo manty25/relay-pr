@@ -156,6 +156,27 @@ journalists, to open their card:
 Tables also show each person's outlet type and their latest piece ("Wrote 3 days ago: …"). After research,
 outlet summaries and recent articles for the media list are filled in automatically in the background.
 
+### Shared inboxes and unnamed contacts
+
+Lists often hold addresses like `contact@maddyness.com` with no name, which used to show up as a journalist
+called "contact". Relay now recognises shared addresses (contact, info, hello, newsroom, redaction, tips, press,
+editors, section desks and their equivalents in other languages) and:
+
+- **Names them after the outlet:** "Maddyness general inbox", with a *Shared inbox* badge. The outlet name comes
+  from your list, Relay's catalogue, researched reporters or the site itself; otherwise it's read from the domain.
+- **Greets the team:** pitches open with "Hi Maddyness team," (or "Hello," when the outlet name is only a guess),
+  never "Hi contact,". Openers talk about the outlet's coverage, not "your piece".
+- **Ranks named reporters first:** a named reporter at the same outlet takes its place on a campaign's media list.
+- **Shows the outlet's latest stories** in the Latest piece column instead of "None found".
+- **Finds the people behind it:** the card lists named reporters Relay knows at that outlet (with *Use instead* in
+  a campaign). **Find reporters at …** reads the outlet's newest stories for bylines and each reporter's author
+  page for the address the outlet publishes; the Journalists page can do this for every shared inbox at once.
+- **Lets you name who reads it:** "Know who reads it? Add their name" on the card. Any contact in your list can be
+  renamed there.
+
+Contacts without a name: a `first.last@` address gives the name ("Anna Dupont"); anything else is marked *No name*
+and greeted "Hi," until you add one.
+
 ### Daily journalist research
 
 Relay keeps building a database of verified journalists by topic category, aiming for **25 in the US and 25 in

@@ -7,7 +7,7 @@ import { OUTLETS } from '../knowledge/outlets.js';
 import { findOutlet } from './targeting.js';
 import { loadOutlets, saveOutlets, loadJournalists, saveJournalists } from './directory.js';
 import { loadContacts, saveContacts } from './contacts.js';
-import { PoliteFetcher, siteMeta, parseFeed, articleLinks, registrable, stripTags } from './research.js';
+import { PoliteFetcher, siteMeta, parseFeed, articleLinks, registrable, stripTags, feedUrls } from './research.js';
 import { googleNewsSearch, domainOf } from './discovery.js';
 import { llmAvailable, summarizeOutlet } from '../generate/claude.js';
 import { slug } from '../util.js';
@@ -127,26 +127,51 @@ async function articlesByNameSearch(person, site, fetchImpl) {
   return { list: newest.slice(0, 8).map((a) => ({ title: a.title, url: a.url, date: a.date })), site: mine[0]?.domain || '' };
 }
 
+// The outlet's newest stories (feed first, then links on the home page). Also learns the site's own name.
+async function outletLatest(site, fetcher) {
+  const home = await fetcher.get(`https://${site}/`);
+  if (home) {
+    const meta = siteMeta(home);
+    const rec = loadOutlets().find((x) => registrable(x.domain) === registrable(site));
+    if (meta.siteName && meta.siteName.length <= 40 && !rec?.siteName) saveOutletFields(site, rec?.name || meta.siteName, { siteName: meta.siteName, ...(rec?.description ? {} : { description: meta.description || '' }) });
+  }
+  for (const feed of feedUrls(home, `https://${site}/`)) {
+    const xml = await fetcher.get(feed);
+    if (!xml || !/<(rss|feed|rdf)/i.test(xml)) continue;
+    const items = parseFeed(xml, feed).filter((i) => i.title).slice(0, 8).map((i) => ({ title: i.title, url: i.url, date: i.date }));
+    if (items.length) return items;
+  }
+  return home ? articleLinks(home, `https://${site}/`, site, 8) : [];
+}
+
+// Due for a look: never checked, checked over a week ago, or a shared inbox last searched by "name" (its name
+// was a placeholder such as "contact", so that search could only come back empty).
+export const needsArticles = (p) => !fresh(p.raw?.recentAt, ARTICLES_TTL) || Boolean(p.desk && !p.raw?.deskChecked && !(p.raw?.recentArticles || []).length);
+
 // Refreshes a person's recent articles (cached for a week). `person` is a row from people.js (with raw).
 export async function ensureRecentArticles(person, { fetchImpl, delayMs, force = false, fetcher } = {}) {
   if (!person?.domain || process.env.RELAY_OFFLINE === '1' || /\.(example|test)$/.test(person.domain)) return null;
   const raw = person.raw;
-  if (!force && fresh(raw.recentAt, ARTICLES_TTL)) return raw.recent || raw.recentArticles || [];
+  if (!force && !needsArticles(person)) return raw.recent || raw.recentArticles || [];
   const f = fetcher || new PoliteFetcher({ fetchImpl, delayMs, budget: 12 });
   let site = siteFor(person);
   let list = [], via = '', page = raw.profileUrl || '';
-  if (page) { const html = await f.get(page); if (html) { list = articleLinks(html, page, site, 10); via = list.length ? 'author-page' : ''; } }
-  if (!list.length) { const found = await findAuthorPage(person.name, site, f); if (found) { list = found.articles; via = 'author-page'; page = found.url; } }
-  if (!list.length) {
-    const r = await articlesByNameSearch(person, site, fetchImpl);
-    list = r.list; via = list.length ? 'name-search' : '';
-    if (r.site && registrable(r.site) !== registrable(site)) site = r.site; // learned the publication's real site
+  // A shared inbox (contact@, newsroom@) has no byline of its own: show what the outlet has published lately.
+  if (person.desk) { list = await outletLatest(site, f); via = list.length ? 'outlet-feed' : ''; page = ''; }
+  else {
+    if (page) { const html = await f.get(page); if (html) { list = articleLinks(html, page, site, 10); via = list.length ? 'author-page' : ''; } }
+    if (!list.length) { const found = await findAuthorPage(person.name, site, f); if (found) { list = found.articles; via = 'author-page'; page = found.url; } }
+    if (!list.length) {
+      const r = await articlesByNameSearch(person, site, fetchImpl);
+      list = r.list; via = list.length ? 'name-search' : '';
+      if (r.site && registrable(r.site) !== registrable(site)) site = r.site; // learned the publication's real site
+    }
   }
   const now = new Date().toISOString();
   if (person.kind === 'contact') {
     const all = loadContacts();
     const c = all.find((x) => `c:${x.id}` === person.id);
-    if (c) { c.recentArticles = list; c.recentAt = now; c.recentVia = via; if (page) c.profileUrl = page; if (site !== c.domain) c.siteDomain = site; saveContacts(all); }
+    if (c) { c.recentArticles = list; c.recentAt = now; c.recentVia = via; if (person.desk) c.deskChecked = true; if (page) c.profileUrl = page; if (site !== c.domain) c.siteDomain = site; saveContacts(all); }
   } else {
     const all = loadJournalists();
     const j = all.find((x) => `j:${x.id}` === person.id);
@@ -164,7 +189,7 @@ export const backfillStatus = () => ({ ...backfill });
 // each site fetched politely and sequentially.
 export async function startArticleBackfill(getPeople, { force = false, fetchImpl, delayMs, concurrency = 4 } = {}) {
   if (backfill.running || process.env.RELAY_OFFLINE === '1') return backfillStatus();
-  const todo = getPeople().filter((p) => p.domain && !p.doNotContact && !/\.(example|test)$/.test(p.domain) && (force || !fresh(p.raw?.recentAt, ARTICLES_TTL)));
+  const todo = getPeople().filter((p) => p.domain && !p.doNotContact && !/\.(example|test)$/.test(p.domain) && (force || needsArticles(p)));
   Object.assign(backfill, { running: true, total: todo.length, checked: 0, found: 0, startedAt: new Date().toISOString(), finishedAt: '' });
   const bySite = new Map();
   for (const p of todo) { const k = registrable(siteFor(p)); if (!bySite.has(k)) bySite.set(k, []); bySite.get(k).push(p); }

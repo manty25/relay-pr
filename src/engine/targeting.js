@@ -5,6 +5,8 @@ import { demoDeskContact, isSuppressed, pitchedRecently } from './contacts.js';
 import { domainOf } from './discovery.js';
 import { registrable } from './research.js';
 import { allPrefs, blockedBy } from './jprefs.js';
+import { loadOutlets, loadJournalists } from './directory.js';
+import { identify, outletFromDomain } from './inbox.js';
 
 const REGION_TZ = { us: 'America/New_York', uk: 'Europe/London', eu: 'Europe/Berlin', global: 'America/New_York', local: '' };
 const MIN_RELEVANCE = 0.2;
@@ -80,6 +82,18 @@ function discoveredOutlets(articlesByDomain, known, { region, place, areaSet = n
   return out.sort((a, b) => (b.trade - a.trade) || b.latest.localeCompare(a.latest)).slice(0, MAX_DISCOVERED);
 }
 
+// The outlet's name: yours, Relay's catalogue, the site's own name, or (last) a readable version of the domain.
+export function outletNamer() {
+  const m = new Map();
+  for (const j of loadJournalists()) if (j.outlet && j.outlet !== j.domain && /[A-Z]/.test(j.outlet)) m.set(registrable(j.domain || ''), j.outlet); // as researched bylines name it
+  for (const o of loadOutlets()) { const n = o.siteName || o.name; if (n && n !== o.domain) m.set(registrable(o.domain), n); }
+  return (c) => {
+    if (c.outlet && c.outlet !== c.domain) return { outlet: c.outlet, known: true };
+    const n = findOutlet(c.domain)?.name || m.get(registrable(c.siteDomain || c.domain || '')) || m.get(registrable(c.domain || ''));
+    return n ? { outlet: n, known: true } : { outlet: outletFromDomain(c.domain) || c.domain, known: false };
+  };
+}
+
 export function buildTargets({ brief, cls, nw, flags, discovery, contacts = [], includeDemo = true, campaignId = '', suppression, history }) {
   const topic = TOPIC_BY_ID[cls.topic.id];
   const terms = discovery?.query?.terms || [];
@@ -93,9 +107,13 @@ export function buildTargets({ brief, cls, nw, flags, discovery, contacts = [], 
   // Candidate pool: imported contacts first, then outlet news desks (demo, test mode only).
   const pool = [];
   const covered = new Set();
+  const outletOf = outletNamer();
   for (const c of contacts) {
     const o = findOutlet(c.domain);
-    pool.push({ ...c, outlet: c.outlet || o?.name || c.domain, tier: c.tier || o?.tier || 3, reach: o?.reach || 's', region: o?.region || brief.region, beats: c.beats?.length ? c.beats : o?.beats || [] });
+    // Your list may hold shared inboxes (contact@, newsroom@): named for the outlet and greeted as a team.
+    const named = c.source === 'import' ? outletOf(c) : { outlet: c.outlet || o?.name || c.domain, known: true };
+    const who = c.source === 'import' ? identify({ name: c.name, email: c.email, outlet: named.outlet, outletKnown: named.known }) : null;
+    pool.push({ ...c, outlet: named.outlet, ...(who ? { name: who.name, desk: who.desk, greetTeam: who.greetTeam, nameGuessed: who.nameGuessed, unnamed: who.unnamed } : {}), tier: c.tier || o?.tier || 3, reach: o?.reach || 's', region: o?.region || brief.region, beats: c.beats?.length ? c.beats : o?.beats || [] });
     covered.add(c.domain);
   }
   if (includeDemo) {
@@ -149,11 +167,12 @@ export function buildTargets({ brief, cls, nw, flags, discovery, contacts = [], 
     if (c.region === 'local' && !brief.city) { excluded.local++; continue; }
     const regionFit = c.region === brief.region || c.region === 'global' || c.region === 'local' ? 1 : 0.6;
     // A named reporter beats a desk address, which beats a test desk (still one per outlet, TG-2).
-    const personBonus = c.source === 'import' || c.source === 'directory' ? 3 : c.source === 'directory-desk' ? 1 : 0;
+    const personBonus = c.desk ? 1 : c.source === 'import' || c.source === 'directory' ? 3 : c.source === 'directory-desk' ? 1 : 0;
     const score = Math.round(100 * (0.45 * rel.value + 0.25 * rec.value + 0.2 * tierW[c.tier] + 0.1 * regionFit)) + personBonus;
     const fitScore = Math.min(100, score);
     const reasons = [c.discovered ? 'found by live news search' : `beat: ${rel.matched.slice(0, 3).join(', ')}`];
     if (c.source === 'directory') reasons.unshift('researched reporter');
+    if (c.desk) reasons.unshift(`shared inbox (${c.desk})`);
     if (rec.article) reasons.push(`covered “${rec.article.title.slice(0, 70)}” ${rec.article.age}d ago`);
     reasons.push(`tier ${c.tier}`);
     scored.push({
