@@ -39,7 +39,7 @@ export function runQa({ assets, brief, launchAt, sourceText = '', mode = '' }) {
   // Pitches
   const pitches = assets.pitches || [];
   const failing = (fn) => pitches.filter((p) => !fn(p));
-  const tooLong = failing((p) => wordCount(p.body) <= 200);
+  const tooLong = failing((p) => wordCount(p.body.split('\n—\n')[0]) <= 200); // the Relay footer doesn't count
   add('PT-1', 'pitches', !tooLong.length, tooLong.length ? `${tooLong.length} pitch(es) over 200 words.` : `All ${pitches.length} pitches ≤ 200 words.`);
   const badSubj = failing((p) => p.subject.length <= 60 && wordCount(p.subject) <= 10 && !/press release/i.test(p.subject) && !allCaps(p.subject).length);
   add('PT-2', 'pitches', !badSubj.length, badSubj.length ? `${badSubj.length} subject line(s) too long or off-style, e.g. “${badSubj[0].subject}”.` : 'Subject lines ≤ 60 chars and ≤ 10 words.');

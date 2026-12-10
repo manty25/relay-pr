@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<link rel="preload" href="/fonts/instrument-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2316140f'/%3E%3Ctext x='8' y='24' font-family='Georgia' font-size='22' fill='%23f6f3ec'%3ER%3C/text%3E%3Ccircle cx='25' cy='22' r='2.5' fill='%23d6401f'/%3E%3C/svg%3E">
+<title>For journalists — Relay</title>
+</head>
+<body class="jpage">
+<main class="jwrap">
+  <a class="brand" href="/for-journalists">Relay<i>.</i></a>
+  <div class="eyebrow">For journalists</div>
+  <h1 class="hero">Fewer pitches. <em>Better</em> ones.</h1>
+  <p class="lede">Relay helps companies pitch the press, and it works for you too: every pitch sent through Relay is checked against your recent work, and your preferences bind every sender.</p>
+  <div class="jcards">
+    <div><h3>Tell us what you cover</h3><p class="muted">Your beats, topics you never want, how many pitches a month, embargoes, the best time to reach you.</p></div>
+    <div><h3>See what we hold</h3><p class="muted">Every detail Relay has about you, and exactly where it came from. Correct it or delete it.</p></div>
+    <div><h3>Rate with one click</h3><p class="muted">“Not my beat” in any pitch teaches Relay not to send you that again, from anyone.</p></div>
+  </div>
+  <section class="sec">
+    <h4>Get your page</h4>
+    <form id="claim" class="stack" novalidate style="max-width:420px;margin-top:14px">
+      <label class="f" for="email">Your work email</label>
+      <input id="email" type="email" autocomplete="email" placeholder="you@newsroom.com" required>
+      <button class="btn pri" type="submit">Email me my link</button>
+      <p id="msg" class="small muted" aria-live="polite">If Relay has your address, we’ll email you a link to your page. Every pitch from Relay also has that link at the bottom.</p>
+    </form>
+  </section>
+  <p><a href="/charter">Read our charter →</a></p>
+</main>
+<script type="module">
+const f = document.getElementById('claim'), msg = document.getElementById('msg');
+f.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const email = document.getElementById('email').value.trim();
+  const btn = f.querySelector('button'); btn.disabled = true;
+  try {
+    const r = await fetch('/for-journalists/claim', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) });
+    const d = await r.json().catch(() => ({}));
+    msg.textContent = r.ok ? 'Thanks. If Relay has your address, the link is on its way. Check your inbox.' : (d.error || 'Something went wrong. Try again.');
+  } finally { btn.disabled = false; }
+});
+</script>
+</body>
+</html>

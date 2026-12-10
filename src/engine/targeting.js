@@ -4,6 +4,7 @@ import { TOPIC_BY_ID } from '../knowledge/topics.js';
 import { demoDeskContact, isSuppressed, pitchedRecently } from './contacts.js';
 import { domainOf } from './discovery.js';
 import { registrable } from './research.js';
+import { allPrefs, blockedBy } from './jprefs.js';
 
 const REGION_TZ = { us: 'America/New_York', uk: 'Europe/London', eu: 'Europe/Berlin', global: 'America/New_York', local: '' };
 const MIN_RELEVANCE = 0.2;
@@ -120,9 +121,14 @@ export function buildTargets({ brief, cls, nw, flags, discovery, contacts = [], 
     weak: { 1: 0, 2: 0.8, 3: 1 },
   }[nw.verdict];
 
-  const excluded = { offBeat: 0, suppressed: 0, recentlyPitched: 0, tier: 0, local: 0, outOfArea: 0 };
+  const excluded = { offBeat: 0, suppressed: 0, recentlyPitched: 0, tier: 0, local: 0, outOfArea: 0, journalistPrefs: 0 };
   const scored = [];
-  for (const c of pool) {
+  // Journalists' own settings (their Relay page) bind every user: pauses, limits, beats, topics to avoid.
+  const jp = allPrefs();
+  const prefTerms = [...terms, brief.news, ...(cls.specificBeats || [])];
+  for (const c0 of pool) {
+    const p = c0.email ? jp[String(c0.email).toLowerCase()] : null;
+    const c = p?.beats?.length ? { ...c0, beats: p.beats.map((b) => b.replace(/\s+/g, '-')), prefs: p } : p ? { ...c0, prefs: p } : c0;
     if (!inArea(c)) { excluded.outOfArea++; continue; }
     const rel = relevance(c.beats, cls.beats, cls.specificBeats || []);
     const rec = recency(c, articlesByDomain, terms, place);
@@ -134,7 +140,11 @@ export function buildTargets({ brief, cls, nw, flags, discovery, contacts = [], 
     if (rel.value < minRel || !rel.matched.length) { excluded.offBeat++; continue; }
     if (place && !rec.article && !c.beats.some((b) => topic.beats.includes(b))) { excluded.offBeat++; continue; }
     if (isSuppressed(c.email, suppression)) { excluded.suppressed++; continue; }
-    if (pitchedRecently(c.email, campaignId, 30, history)) { excluded.recentlyPitched++; continue; }
+    if (c.prefs) {
+      const why = blockedBy(c.prefs, { email: c.email, campaignId, specificBeats: cls.specificBeats || [], terms: prefTerms, history: history || undefined });
+      if (why === 'cap') { excluded.recentlyPitched++; continue; }
+      if (why) { excluded.journalistPrefs++; continue; }
+    } else if (pitchedRecently(c.email, campaignId, 30, history)) { excluded.recentlyPitched++; continue; }
     if (!tierW[c.tier]) { excluded.tier++; continue; }
     if (c.region === 'local' && !brief.city) { excluded.local++; continue; }
     const regionFit = c.region === brief.region || c.region === 'global' || c.region === 'local' ? 1 : 0.6;
@@ -150,6 +160,7 @@ export function buildTargets({ brief, cls, nw, flags, discovery, contacts = [], 
       ...c, score: fitScore, relevance: Math.round(rel.value * 100) / 100, recentArticle: rec.article || c.recentArticle || null,
       matchedBeats: rel.matched, reason: reasons.join(' · '),
       timezone: c.timezone || REGION_TZ[c.region] || brief.timezone,
+      ...(c.prefs ? { prefs: { notes: c.prefs.notes || '', bestTime: c.prefs.bestTime || 'any', embargo: c.prefs.embargo !== false, exclusives: c.prefs.exclusives !== false, claimed: true } } : {}),
     });
   }
 
@@ -166,11 +177,11 @@ export function buildTargets({ brief, cls, nw, flags, discovery, contacts = [], 
 
   // TG-7: exclusive offered to one outlet at a time; keep two backups in order.
   if (flags.exclusive) {
-    const ranked = targets.filter((t) => t.tier === 1).concat(targets.filter((t) => t.tier === 2));
+    const ranked = targets.filter((t) => t.tier === 1).concat(targets.filter((t) => t.tier === 2)).filter((t) => t.prefs?.exclusives !== false);
     ranked.slice(0, 3).forEach((t, i) => { t.role = i === 0 ? 'exclusive' : `exclusive_backup_${i}`; if (i === 0) t.exclusive = true; });
   }
   // Embargoed pre-briefs go to known outlets only; newly discovered ones get the launch pitch.
-  if (flags.embargo) targets.filter((t) => !t.role && !t.discovered).slice(0, 8).forEach((t) => { t.role = 'embargo'; });
+  if (flags.embargo) targets.filter((t) => !t.role && !t.discovered && t.prefs?.embargo !== false).slice(0, 8).forEach((t) => { t.role = 'embargo'; });
   for (const t of targets) t.role ||= 'launch';
 
   return { targets, excluded, poolSize: pool.length, demoUsed: targets.some((t) => t.demo), discovered: found.length, suggestions };

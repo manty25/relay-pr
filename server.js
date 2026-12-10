@@ -18,6 +18,7 @@ import { resolveLink, recordClick } from './src/distribute/tracking.js';
 import { llmAvailable, MODEL, translateCategory, classifyReply } from './src/generate/claude.js';
 import { verifyWebhook, handleInbound, inboundStatus, webhookSecret } from './src/distribute/inbound.js';
 import { databaseStatus } from './src/engine/dbstatus.js';
+import * as jp from './src/engine/jprefs.js';
 import { adminOverview, usersOverview, researchOverview, systemOverview } from './src/engine/admin.js';
 import { loadRadar, saveProfile, suggestProfile, scanOpportunities, scanRunning, setStatus, opportunityById, commentaryBrief, scanDue } from './src/engine/radar.js';
 import { interviewStep } from './src/engine/interview.js';
@@ -89,6 +90,51 @@ function whoIs(req) {
   if (u) return { user: u, ok: true };
   if (basicOk(req)) return { user: auth.userById(auth.ownerId()), ok: true, operator: true };
   return { user: null, ok: false };
+}
+
+// Journalists' side (public, no account): their page from a pitch link, one-click ratings, preferences that bind
+// every Relay user, opting out, deleting their data, claiming a page by email, and the charter.
+const claimTimes = new Map();
+async function journalistRoutes(req, res, url, parts) {
+  const m = req.method;
+  if (parts[1] === 'charter' && m === 'GET') return serveFile(res, PUBLIC, 'charter.html'), true;
+  if (parts[1] === 'for-journalists') {
+    if (!parts[2] && m === 'GET') return serveFile(res, PUBLIC, 'for-journalists.html'), true;
+    if (parts[2] === 'claim' && m === 'POST') {
+      const body = await readBody(req);
+      const email = String(body.email || '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return send(res, 400, { error: 'Enter your work email address.' }), true;
+      const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0];
+      const recent = (claimTimes.get(ip) || []).filter((t) => Date.now() - t < 3600000);
+      if (recent.length >= 5) return send(res, 429, { error: 'Too many requests. Try again in an hour.' }), true;
+      claimTimes.set(ip, [...recent, Date.now()]);
+      // Same answer either way, so the form doesn't reveal who is in the database.
+      if (jp.knownEmail(email)) {
+        const link = jp.journalistLink({ email });
+        await auth.sendMail({ to: email, subject: 'Your Relay journalist page', text: `Here’s the link to your page on Relay:\n${link}\n\nThere you can see what Relay holds about you, set what you want to be pitched (or not), pause pitches, or delete your data. Your settings apply to everyone who uses Relay.\n\nIf you didn’t ask for this, ignore this email.` }).catch((e) => console.error('claim email', e.message));
+      }
+      return send(res, 200, { sent: true }), true;
+    }
+  }
+  if (parts[1] !== 'j' || !parts[2]) return false;
+  const link = jp.resolveLink(parts[2]);
+  const page = () => serveFile(res, PUBLIC, 'journalist.html');
+  if (!link) { if (m === 'GET' && !parts[3]) return page(), true; return send(res, 404, { error: 'This link isn’t valid. Ask for a new one at /for-journalists.' }), true; }
+  if (m === 'GET' && (parts[3] === 'y' || parts[3] === 'n')) {
+    jp.rate(parts[2], parts[3]);
+    res.writeHead(302, { location: `/j/${parts[2]}?rated=${parts[3]}`, 'cache-control': 'no-store' });
+    return res.end(), true;
+  }
+  if (m === 'GET' && !parts[3]) return page(), true;
+  if (m === 'GET' && parts[3] === 'data') {
+    let from = null;
+    if (link.campaignId) runAsUser(link.uid, () => { const c = loadCampaign(link.campaignId); if (c) from = { sender: c.brief.sender?.name || c.brief.contact?.name || '', org: c.brief.org, story: c.brief.opportunity?.title || c.assets?.pressRelease?.headline || c.brief.news }; });
+    return send(res, 200, { ...jp.journalistView(link.email), from }), true;
+  }
+  if (m === 'POST' && parts[3] === 'prefs') return send(res, 200, jp.savePrefs(link.email, await readBody(req))), true;
+  if (m === 'POST' && parts[3] === 'stop') { suppress(link.email, 'journalist_page'); return send(res, 200, { ok: true }), true; }
+  if (m === 'POST' && parts[3] === 'forget') { jp.forgetMe(link.email); return send(res, 200, { ok: true }), true; }
+  return send(res, 404, { error: 'Not found' }), true;
 }
 
 // Public sign-in pages and endpoints (/login, /auth/*).
@@ -433,6 +479,7 @@ export function createServer() {
       }
       if (url.pathname === '/healthz') { const mu = process.memoryUsage(); return send(res, 200, { ok: true, memoryMb: Math.round(mu.rss / 1e6), heapMb: Math.round(mu.heapUsed / 1e6), upSeconds: Math.round(process.uptime()) }); } // public, for the host's health checks
       if (parts[1] === 'login' || parts[1] === 'auth') { if (await authRoutes(req, res, url)) return; }
+      if (['j', 'for-journalists', 'charter'].includes(parts[1])) { if (await journalistRoutes(req, res, url, parts)) return; }
       const who = whoIs(req);
       if (!who.ok) {
         if (parts[1] === 'api') return send(res, 401, { error: 'Please sign in.', signIn: '/login' });

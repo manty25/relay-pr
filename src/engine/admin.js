@@ -11,6 +11,7 @@ import { ttsStatus } from '../distribute/tts.js';
 import { apolloEnabled, apolloCap } from './apollo.js';
 import { currentPlan } from '../plans.js';
 import * as auth from '../auth.js';
+import { ratingStats } from './jprefs.js';
 
 const DAY = 86400000;
 const since = (iso, days) => Boolean(iso) && Date.now() - new Date(iso).getTime() <= days * DAY;
@@ -114,5 +115,5 @@ export function adminOverview() {
   const cov = db.coverage;
   const progress = cov.rows.length ? Math.round((cov.rows.reduce((n, r) => n + Math.min(r.us, cov.target) + Math.min(r.eu, cov.target), 0) / (cov.rows.length * cov.target * 2)) * 100) : 0;
   const totals = users.rows.reduce((t, u) => ({ campaigns: t.campaigns + u.campaigns, live: t.live + u.live, pitches30d: t.pitches30d + u.pitches30d, replies30d: t.replies30d + u.replies30d }), users.legacy || { campaigns: 0, live: 0, pitches30d: 0, replies30d: 0 });
-  return { db, growth: growth(js), progress, users: { total: users.total, active7d: users.active7d, accounts: users.accounts }, campaigns: totals, attention: attention(db, sys, users), generatedAt: new Date().toISOString() };
+  return { db, journalists: ratingStats(), growth: growth(js), progress, users: { total: users.total, active7d: users.active7d, accounts: users.accounts }, campaigns: totals, attention: attention(db, sys, users), generatedAt: new Date().toISOString() };
 }

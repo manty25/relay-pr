@@ -5,7 +5,7 @@ import { chooseChannels, launchTime, buildTimeline, estimate } from './strategy.
 import { discoverCoverage, topicQuery, findMentions } from './discovery.js';
 import { buildTargets, findOutlet } from './targeting.js';
 import { runQa } from './qa.js';
-import { loadContacts, loadSuppression, loadHistory, suppress, recordPitch, markReplied } from './contacts.js';
+import { loadContacts, loadSuppression, loadHistory, suppress, recordPitch, markReplied, isSuppressed } from './contacts.js';
 import { contactsForCampaign, deskContactsForCampaign, mergeResearch } from './directory.js';
 import { researchJournalists } from './research.js';
 import { apolloEnabled, apolloFill } from './apollo.js';
@@ -17,6 +17,7 @@ import { llmAvailable, writeWithClaude, repairWithClaude, inferCoverage, extract
 import { storyHash, coverageOf, readArticles, offlineFit, tailoringText, weakFits, newFetcher } from './tailor.js';
 import { readWebsite, siteText, offlineSuggestions } from './website.js';
 import { addCategory } from './harvest.js';
+import { pitchFooter, prefsFor, blockedBy } from './jprefs.js';
 import { outletsInArea } from './area.js';
 import { registrable } from './research.js';
 import { OUTLETS } from '../knowledge/outlets.js';
@@ -27,7 +28,7 @@ import { publishSocial } from '../distribute/social.js';
 import { publishNewsroom, releaseUrl } from '../distribute/newsroom.js';
 import { trackedLink } from '../distribute/tracking.js';
 import { complianceChecks } from '../distribute/compliance.js';
-import { saveCampaign, loadCampaign, writeText, campaignDir, audit } from '../store.js';
+import { saveCampaign, loadCampaign, writeText, campaignDir, audit, currentUser } from '../store.js';
 import { id, nextWindow, apDate, wordCount } from '../util.js';
 import { SOCIAL_LIMITS } from '../knowledge/channels.js';
 import path from 'node:path';
@@ -345,7 +346,7 @@ export async function runTailoring(cid, { fetchImpl, delayMs, tailor = llmAvaila
             const core = c.writerOutput?.pitchCore || {};
             const r = await tailor({
               story: { news: core.news || c.brief.news, detail: core.detail, whyItMatters: core.whyItMatters, facts: buildFactSheet(c.brief).facts.map((f) => f.text) },
-              reporter: { name: t.demo ? `${t.outlet} news desk` : t.name, outlet: t.outlet, beats: t.beats || [] },
+              reporter: { name: t.demo ? `${t.outlet} news desk` : t.name, outlet: t.outlet, beats: t.beats || [], notes: t.prefs?.notes || '' },
               outlet: prof, articles, stage: stageFor(c, t),
             });
             if (r.usage) { usage.input_tokens += r.usage.input_tokens; usage.output_tokens += r.usage.output_tokens; }
@@ -495,10 +496,12 @@ function assemble(c, out, factSheet) {
   const followStep = plan.timeline.find((s) => s.phase === 'follow_up');
   const pitches = [];
   const story = storyHash(c);
+  const senderName = brief.sender.name || brief.contact.name;
+  const footerFor = (t) => pitchFooter({ target: t, sender: senderName, uid: currentUser(), campaignId: c.id });
   const mk = (t, kind, stage, sendAt, extra = {}) => {
     const tr = c.tailoring?.byTarget?.[t.id];
     const tailored = tr && tr.email === t.email && tr.story === story && tr.hook && tr.pitch ? tr : null;
-    const p = pitchFor({ target: t, kind, core, brief, launchAt: plan.launchAt, exclusiveDeadline: exclusiveStep?.deadline || plan.launchAt, opener: out.openers?.[t.id], newsroomUrl: pitchLink, tailored });
+    const p = pitchFor({ target: t, kind, core, brief, launchAt: plan.launchAt, exclusiveDeadline: exclusiveStep?.deadline || plan.launchAt, opener: out.openers?.[t.id], newsroomUrl: pitchLink, tailored, footer: footerFor(t) });
     const fit = tr && tr.email === t.email && tr.relevance !== null && tr.relevance !== undefined ? { relevance: tr.relevance, verdict: tr.verdict, by: tr.by } : null;
     pitches.push({ id: `${stage}:${t.id}`, targetId: t.id, name: t.name, email: t.email, outlet: t.outlet, articleTitle: t.recentArticle?.title || '', demo: Boolean(t.demo), stage, sendAt, ...p, tailored: Boolean(tailored), fit, ...extra });
   };
@@ -514,7 +517,7 @@ function assemble(c, out, factSheet) {
   backups.forEach((t, i) => mk(t, 'exclusive', 'exclusive_offer', exclusiveStep?.at, { id: `exclusive_offer:${t.id}`, conditional: { ifDeclined: i === 0 ? c.targets.find((x) => x.role === 'exclusive')?.id : backups[i - 1].id } }));
   const followUps = followStep ? c.targets.filter((t) => t.role !== 'exclusive').map((t) => ({
     id: `follow_up:${t.id}`, targetId: t.id, name: t.name, email: t.email, outlet: t.outlet, demo: Boolean(t.demo), stage: 'follow_up', sendAt: followStep.at,
-    ...followUpFor({ target: t, core, brief, newsroomUrl: pitchLink }),
+    ...followUpFor({ target: t, core, brief, newsroomUrl: pitchLink, footer: footerFor(t) }),
   })) : [];
 
   for (const p of [...pitches, ...followUps]) if (c.pitchOverrides?.[p.id]) Object.assign(p, c.pitchOverrides[p.id]);
@@ -646,6 +649,11 @@ export async function runJobs(c, { all = false, now = new Date(), simulateReplie
       }
       if (job.followUp && repliedIds(c).has(p.targetId)) { skip('reporter already replied (PT-8)'); continue; }
       if (declinedIds(c).has(p.targetId) && job.stage !== 'exclusive_offer') { skip('reporter declined or opted out'); continue; }
+      // The reporter's own Relay settings at the moment of sending win over the plan made earlier.
+      if (isSuppressed(p.email, loadSuppression())) { skip('reporter opted out'); continue; }
+      const jpNow = prefsFor(p.email);
+      const why = jpNow && blockedBy(jpNow, { email: p.email, campaignId: c.id, specificBeats: c.analysis.specificBeats || [], terms: [...(c.discovery?.query?.terms || []), c.brief.news] });
+      if (why) { skip(`the reporter’s Relay settings (${{ paused: 'paused', notBeat: 'not their beat', avoid: 'a topic they don’t want', cap: 'monthly limit reached', left: 'no longer at this outlet' }[why] || why})`); continue; }
       if (p.stage === 'launch' && c.events.some((e) => e.type === 'reply' && e.kind === 'interested' && e.stage === 'exclusive_offer' && e.targetId === p.targetId)) { skip('outlet has the exclusive'); continue; }
       if (budget <= 0) break; // OP-3 throttle; remaining jobs wait for the next tick
       const rec = await sendEmail(c, { to: p.email, subject: p.subject, text: p.body, key: job.id, targetId: p.targetId });

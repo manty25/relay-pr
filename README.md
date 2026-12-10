@@ -312,6 +312,37 @@ for low delay, and you can change it with `RELAY_TTS_MODEL`. Operators can pin a
   Without Claude it fills in the About text from the site's own description. When you build, the site is also
   given to Claude as background for the release and boilerplate, and numbers from it pass the fact check.
 
+### For journalists: trust, control and better data
+
+Relay works for journalists as well as for senders. Journalists who trust it give better feedback, and that keeps
+the shared database accurate.
+
+- **Every pitch says it came through Relay.** The footer reads: "Sent by <name> via Relay. Relevant to you? Yes ·
+  Not my beat", with a link to the journalist's own page. Each recipient's link is stable and unguessable. The
+  footer doesn't count toward the 200-word pitch limit.
+- **One-click ratings.**
+  - **Yes** is recorded on the campaign; the sender sees the ratings on the Results tab, and Admin shows the share
+    rated relevant.
+  - **Not my beat** records the campaign's topics as not theirs, so no Relay user pitches them on those again.
+    It isn't an opt-out.
+- **Their page** (`/j/<link>`, no account needed) shows what Relay holds about them and where each detail came
+  from. There they can:
+  - set the beats they cover, which replace Relay's guesses;
+  - list topics they never want to be pitched on;
+  - set a monthly limit (1, 2, 4 or 8; the default is 1 per 30 days across all senders);
+  - say whether embargoes and exclusives are fine, and the best time to reach them;
+  - leave a note to PR people;
+  - pause pitches until a date;
+  - record that they've moved outlet or left;
+  - stop all pitches, or delete everything Relay holds.
+- **Their settings bind every user.** They're applied when the media list is built (the Media list says how many
+  reporters were left out at their own request) and again at the moment of sending, so a change made after
+  approval still wins. Their note shows to senders on the Media list and journalist card, and tailored pitches
+  follow it.
+- **`/for-journalists`** explains this. Journalists can ask for their link by email; the form never reveals who is
+  in the database.
+- **`/charter`** sets out what every Relay pitch promises.
+
 ### Opportunities (story radar)
 
 Most companies have real news a few times a year, but stories they could usefully comment on break every day.

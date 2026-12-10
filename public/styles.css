@@ -491,3 +491,27 @@ details.dbstatus > summary { font-weight: 500; }
 .radarform .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .radarform .hint { display: block; text-transform: none; letter-spacing: normal; font-size: 12.5px; color: var(--mut); font-weight: 400; }
 @media (max-width: 760px) { .oppgrid, .radarform .fields { grid-template-columns: minmax(0, 1fr); } }
+
+/* Journalists' public pages */
+.jpage { min-height: 100vh; }
+.jwrap { width: min(760px, calc(100% - 32px)); margin: 0 auto; padding: 7vh 0 64px; }
+.jwrap .brand { display: inline-block; font-family: var(--serif); font-size: 28px; color: var(--ink); text-decoration: none; margin-bottom: 28px; }
+.jwrap .brand i { color: var(--acc); font-style: normal; }
+.jwrap .hero { font-size: clamp(38px, 7vw, 58px); line-height: 1.02; margin: 4px 0 14px; }
+.jwrap .lede { font-size: 17px; color: var(--ink2); margin: 0 0 24px; max-width: 62ch; }
+.jwrap .sec { margin-top: 30px; }
+.jform .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 14px; }
+.jform .hint { display: block; text-transform: none; letter-spacing: normal; font-size: 12.5px; color: var(--mut); font-weight: 400; }
+.jmsg.ok { color: #2f7d4f; } .jmsg.err { color: var(--acc-ink); }
+.jdl { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px 16px; margin: 14px 0; }
+.jdl dt { color: var(--mut); font-size: 13px; }
+.jdl dd { margin: 0; }
+.jdl ul { margin: 0; padding-left: 18px; }
+.charter { padding-left: 22px; display: grid; gap: 14px; font-size: 16px; line-height: 1.55; }
+.jcards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin: 8px 0 8px; }
+.jcards h3 { font-family: var(--serif); font-weight: 400; font-size: 22px; margin: 0 0 6px; }
+.banner.ok { background: color-mix(in srgb, #2f7d4f 12%, transparent); color: var(--ink); border-left-color: #2f7d4f; }
+@media (max-width: 640px) { .jform .fields, .jcards, .jdl { grid-template-columns: minmax(0, 1fr); } }
+
+.jnote { color: var(--ink2); font-style: italic; }
+.jnote .badge { font-style: normal; margin-right: 4px; }

@@ -640,6 +640,15 @@ async function openCard(id, campaignId, { refresh = false } = {}) {
         h('span', {}, a.url ? h('a', { href: a.url, target: '_blank', rel: 'noopener' }, a.title, ' ↗') : a.title, a.topical ? [' ', badge('On topic', 'ok')] : null))))
         : h('p', { class: 'small muted', style: 'margin-top:10px' }, 'No recent articles found yet.'),
       p.recentVia ? h('div', { class: 'small muted', style: 'margin-top:8px' }, VIA[p.recentVia] || '') : null),
+    p.prefs?.claimed ? h('section', { class: 'cardsec' }, h('h4', {}, 'Their preferences', badge('Set by them', 'ok')),
+      p.prefs.notes ? h('p', { class: 'jnote', style: 'margin:10px 0 0' }, `“${p.prefs.notes}”`) : null,
+      h('ul', { class: 'small', style: 'margin:8px 0 0;padding-left:18px' },
+        p.prefs.beats.length ? h('li', {}, `Covers: ${p.prefs.beats.join(', ')}`) : null,
+        p.prefs.avoid.length ? h('li', {}, `Don’t pitch: ${p.prefs.avoid.join(', ')}`) : null,
+        h('li', {}, `At most ${p.prefs.cap} pitch${p.prefs.cap === 1 ? '' : 'es'} a month through Relay`),
+        h('li', {}, `${p.prefs.embargo ? 'Embargoes fine' : 'No embargoes'} · ${p.prefs.exclusives ? 'exclusives fine' : 'no exclusives'}${p.prefs.bestTime !== 'any' ? ` · best in the ${p.prefs.bestTime}` : ''}`),
+        p.prefs.pausedUntil ? h('li', {}, `Paused until ${p.prefs.pausedUntil}`) : null),
+      h('p', { class: 'small muted', style: 'margin:6px 0 0' }, 'Relay applies these automatically for every sender.')) : null,
     h('section', { class: 'cardsec' }, h('h4', {}, 'Contact'),
       h('div', { style: 'margin-top:10px' }, p.email || h('span', { class: 'muted' }, 'No address yet')),
       h('div', { class: 'small muted' }, p.sources.includes('list') ? 'From your uploaded list' : p.kind === 'desk' ? 'Outlet desk / test address' : p.email ? 'Found and verified by Relay' : '', p.verifiedAt && !p.sources.includes('list') ? ` · checked ${p.verifiedAt.slice(0, 10)}` : ''),
@@ -686,6 +695,7 @@ async function media(c) {
         h('td', { class: 'pick' }, h('input', { type: 'checkbox', checked: true, disabled: locked, 'aria-label': `Keep ${t.name} in this campaign`, onchange: () => selectionPatch(c, { remove: [k] }, `Removed ${t.name}`) })),
         h('td', {}, h('button', { class: 'namebtn o', type: 'button', onclick: () => openCard(k, c.id) }, t.demo ? t.outlet : t.name),
           h('div', { class: 'small muted' }, t.demo ? 'News desk' : t.outlet, t.outletLine ? h('span', {}, ` · ${shortLine(t.outletLine).split(' · ').slice(0, 2).join(' · ')}`) : null),
+          t.prefs?.claimed ? h('div', { class: 'small jnote' }, badge('Set their own preferences', 'ok'), t.prefs.notes ? ` “${t.prefs.notes}”` : '') : null,
           t.recentArticle && !t.demo ? h('div', { class: 'small lastwrote' }, `Wrote${t.recentArticle.date ? ` ${fmt.rel(t.recentArticle.date)}` : ''}: “${t.recentArticle.title.slice(0, 70)}”`) : null),
         h('td', {}, h('div', { class: 'small' }, t.email), h('div', { class: 'src' }, badge(sl, sk), t.manual ? badge('Added by you') : null,
           null)),
@@ -738,6 +748,7 @@ async function media(c) {
       c.analysis.sector ? `Sector: ${c.analysis.sector}. ` : '',
       `Searched recent news for ${searched.map((t) => `“${t}”`).join(', ')}.`,
       dq.trade?.length ? ` Trade press with recent coverage: ${dq.trade.map((o) => o.name).join(', ')}.` : '',
+      c.targeting?.excluded?.journalistPrefs ? ` ${c.targeting.excluded.journalistPrefs} reporter${c.targeting.excluded.journalistPrefs === 1 ? '' : 's'} left out at their own request (their Relay settings).` : '',
       dq.scope === 'local' && dq.local ? ` Media area: outlets based in ${dq.local} (${(dq.areaOutlets || []).length} found${dq.areaBy === 'claude' ? ', checked by Claude' : dq.areaBy === 'guess' ? ', judged from names and coverage' : ''}${c.targeting?.excluded?.outOfArea ? `; ${c.targeting.excluded.outOfArea} outside the area left out` : ''}).` : '') : null,
     locked ? h('div', { class: 'banner' }, 'This campaign has launched, so its media list is locked.') : null,
     h('div', { class: 'spread' },
@@ -1018,6 +1029,14 @@ function results(c) {
       h('button', { class: 'btn ghost', type: 'button', onclick: (e) => busy(e.currentTarget, 'Searching the news…', () => api(`campaigns/${c.id}/monitor`, { method: 'POST', body: {} })).then((r) => { toast(r.ok ? `Found ${r.found} mention(s), ${r.added} new` : `Monitoring unavailable: ${r.reason}`); route(); }) }, 'Check coverage now'),
       h('a', { class: 'btn ghost', href: `/api/campaigns/${c.id}/report.html`, target: '_blank', rel: 'noopener' }, 'Open report'),
       h('a', { class: 'btn ghost', href: `/api/campaigns/${c.id}/export.json`, download: `${c.id}.json` }, 'Export JSON')),
+    (() => {
+      const rs = c.events.filter((e) => e.type === 'rating');
+      if (!rs.length) return null;
+      const yes = rs.filter((e) => e.value === 'relevant').length;
+      return h('section', { class: 'sec' }, h('h4', {}, 'Reporters’ ratings', h('span', {}, 'one click, from the pitch footer')),
+        h('p', { style: 'margin-top:12px' }, `${yes} of ${rs.length} reporter${rs.length === 1 ? '' : 's'} who rated it found it relevant.`, rs.length - yes ? ` ${rs.length - yes} said it wasn’t their beat; Relay won’t pitch them on this topic again.` : ''),
+        h('ul', { class: 'small', style: 'margin:6px 0 0;padding-left:18px' }, ...rs.map((e) => h('li', {}, `${e.outlet || e.email}: ${e.value === 'relevant' ? 'relevant' : 'not my beat'}`))));
+    })(),
     repliesInbox(c),
     h('iframe', { class: 'preview', title: 'Campaign report', src: `/api/campaigns/${c.id}/report.html`, style: 'height:1100px' }),
     h('div', { class: 'cols2' },
@@ -1228,7 +1247,7 @@ async function adminOverviewView(ov, runNow) {
         kpi('Users', n0(ov.users.total), ov.users.accounts ? `${n0(ov.users.active7d)} active this week` : 'single-user mode', '#/admin/users'),
         kpi('Campaigns', n0(ov.campaigns.campaigns), `${n0(ov.campaigns.live)} live now`),
         kpi('Pitches sent', n0(ov.campaigns.pitches30d), `live, last 30 days · ${n0(ov.campaigns.replies30d)} replies`),
-        kpi('Do not contact', n0(ov.db.doNotContact), 'opted out or never to be pitched'))),
+        kpi('Journalist feedback', ov.journalists?.total ? `${Math.round((ov.journalists.relevant / ov.journalists.total) * 100)}%` : '—', ov.journalists?.total ? `rated relevant · ${n0(ov.journalists.total)} ratings · ${n0(ov.journalists.claimed)} set their preferences` : `no ratings yet · ${n0(ov.journalists?.claimed)} set their preferences · ${n0(ov.db.doNotContact)} do not contact`))),
     h('section', { class: 'sec' }, h('h4', {}, 'New journalists per day', h('span', {}, 'last 30 days')), growthChart(ov.growth)),
     h('section', { class: 'sec' }, h('h4', {}, 'Daily research', h('a', { href: '#/admin/research', class: 'small' }, 'History →')),
       h('p', { style: 'margin-top:12px' }, R.running ? `Running now: ${R.running.done || 0} of ${R.running.of || '…'} searches done.` : R.enabled ? `Runs every day at ${String(R.hourUtc).padStart(2, '0')}:00 UTC. Next: ${fmt.dt(R.nextRunAt)}.` : 'Daily runs are off on this server; you can start one any time.',

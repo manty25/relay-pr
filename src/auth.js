@@ -147,6 +147,7 @@ function limited(key, max, windowMs) {
 let mailer = null; // async ({ to, subject, text }) — set by the server (Resend), replaceable in tests
 export const setMailer = (fn) => { mailer = fn; };
 export const emailConfigured = () => Boolean(mailer);
+export const sendMail = (m) => (mailer ? mailer(m) : Promise.reject(Object.assign(new Error('Email isn’t set up on this server.'), { status: 503 })));
 
 export async function startEmailLogin(req, { email, next = '/' }) {
   email = normEmail(email);

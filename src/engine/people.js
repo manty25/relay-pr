@@ -5,6 +5,7 @@
 //                j:<journalist id> — from research (published addresses or Apollo.io)
 import { loadContacts, saveContacts, loadSuppression, isSuppressed } from './contacts.js';
 import { isVerified, loadState as loadHarvest } from './harvest.js';
+import { allPrefs } from './jprefs.js';
 import { currentUser, userFile, readJson, writeJson } from '../store.js';
 let mxCache = null, mxAt = 0;
 const harvestMx = () => { if (!mxCache || Date.now() - mxAt > 60000) { mxCache = loadHarvest().mx || {}; mxAt = Date.now(); } return mxCache; };
@@ -46,6 +47,8 @@ const saveOverlay = (o) => writeJson(OVERLAY(), o);
 // Everyone, deduplicated by email (your list wins and gains the research details).
 export function allPeople() {
   const supp = loadSuppression();
+  const jp = allPrefs();
+  const withPrefs = (p) => { const x = p.email && jp[p.email.toLowerCase()]; if (x) p.prefs = { claimed: true, notes: x.notes || '', beats: x.beats || [], avoid: x.avoid || [], cap: x.cap || 1, embargo: x.embargo !== false, exclusives: x.exclusives !== false, bestTime: x.bestTime || 'any', pausedUntil: x.pausedUntil || '' }; return p; };
   const out = loadContacts().map((c) => fromContact(c, supp));
   const byEmail = new Map(out.map((p) => [p.email.toLowerCase(), p]));
   const ov = loadOverlay();
@@ -64,7 +67,7 @@ export function allPeople() {
     }
     out.push(p);
   }
-  return out;
+  return out.map(withPrefs);
 }
 
 export function personById(id) {
