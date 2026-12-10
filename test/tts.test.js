@@ -47,3 +47,13 @@ test('a key that can’t list voices still speaks, with the default female voice
   assert.ok(urls.some((u) => u.includes('/text-to-speech/EXAVITQu4vr4xnSDxMaL')));
   delete process.env.ELEVENLABS_API_KEY;
 });
+
+test('the key is found under common variant names, and only the name is reported', async () => {
+  const { ttsStatus } = await import('../src/distribute/tts.js');
+  process.env.ELEVEN_LABS_API_KEY = 'xi_variant';
+  assert.equal(ttsStatus().provider, 'elevenlabs');
+  assert.equal(ttsStatus().keyVariable, 'ELEVEN_LABS_API_KEY');
+  assert.ok(!JSON.stringify(ttsStatus()).includes('xi_variant'));
+  delete process.env.ELEVEN_LABS_API_KEY;
+  assert.equal(ttsStatus().provider, 'browser');
+});

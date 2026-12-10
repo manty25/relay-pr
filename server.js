@@ -329,7 +329,7 @@ export function createServer() {
         const r = await handleInbound(event, { loadCampaign, logReply, classify: llmAvailable() ? classifyReply : null });
         return send(res, 200, r);
       }
-      if (url.pathname === '/healthz') { const mu = process.memoryUsage(); return send(res, 200, { ok: true, memoryMb: Math.round(mu.rss / 1e6), heapMb: Math.round(mu.heapUsed / 1e6) }); } // public, for the host's health checks
+      if (url.pathname === '/healthz') { const mu = process.memoryUsage(); return send(res, 200, { ok: true, memoryMb: Math.round(mu.rss / 1e6), heapMb: Math.round(mu.heapUsed / 1e6), upSeconds: Math.round(process.uptime()) }); } // public, for the host's health checks
       if (!authorized(req)) { res.writeHead(401, { 'www-authenticate': 'Basic realm="Relay"' }); return res.end('Authentication required'); }
       if (parts[1] === 'api') return await api(req, res, parts, url);
       return serveFile(res, PUBLIC, url.pathname === '/' ? 'index.html' : url.pathname.slice(1));

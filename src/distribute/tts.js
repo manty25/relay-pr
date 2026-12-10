@@ -4,7 +4,11 @@ import crypto from 'node:crypto';
 
 const API = 'https://api.elevenlabs.io/v1';
 const FALLBACK_VOICE = 'EXAVITQu4vr4xnSDxMaL'; // "Sarah", a long-standing ElevenLabs default voice
-export const ttsProvider = () => (process.env.ELEVENLABS_API_KEY ? 'elevenlabs' : 'browser');
+// The key under its usual name, or a common variant (names only are ever reported, never the value).
+const KEY_NAMES = ['ELEVENLABS_API_KEY', 'ELEVEN_LABS_API_KEY', 'ELEVENLABS_KEY', 'ELEVEN_API_KEY', 'XI_API_KEY'];
+export const keyName = () => KEY_NAMES.find((n) => String(process.env[n] || '').trim()) || '';
+const apiKey = () => String(process.env[keyName()] || '').trim();
+export const ttsProvider = () => (keyName() ? 'elevenlabs' : 'browser');
 const model = () => process.env.RELAY_TTS_MODEL || 'eleven_flash_v2_5';
 
 let chosen = null; // { id, name }
@@ -33,7 +37,7 @@ async function voice(fetchImpl) {
   if (process.env.RELAY_TTS_VOICE_ID) return { id: process.env.RELAY_TTS_VOICE_ID, name: 'chosen voice' };
   if (chosen) return chosen;
   try {
-    const res = await fetchImpl(`${API}/voices`, { headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY } });
+    const res = await fetchImpl(`${API}/voices`, { headers: { 'xi-api-key': apiKey() } });
     if (res.ok) { const best = rankVoices((await res.json()).voices || [])[0]; if (best && best.score > 0) return (chosen = { id: best.id, name: best.name }); }
   } catch { /* a key without voice access still speaks with the fallback */ }
   return (chosen = { id: FALLBACK_VOICE, name: 'Sarah' });
@@ -47,7 +51,7 @@ export async function synthesize(text, { fetchImpl = globalThis.fetch } = {}) {
   const v = await voice(fetchImpl);
   const res = await fetchImpl(`${API}/text-to-speech/${encodeURIComponent(v.id)}?output_format=mp3_44100_128`, {
     method: 'POST',
-    headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY, 'content-type': 'application/json', accept: 'audio/mpeg' },
+    headers: { 'xi-api-key': apiKey(), 'content-type': 'application/json', accept: 'audio/mpeg' },
     // Steady and clear, with a little warmth.
     body: JSON.stringify({ text: t, model_id: model(), voice_settings: { stability: 0.55, similarity_boost: 0.75, style: 0.2, use_speaker_boost: true } }),
   });
@@ -58,4 +62,4 @@ export async function synthesize(text, { fetchImpl = globalThis.fetch } = {}) {
   return buf;
 }
 
-export const ttsStatus = () => ({ provider: ttsProvider(), voice: chosen?.name || (process.env.RELAY_TTS_VOICE_ID ? 'chosen voice' : '') });
+export const ttsStatus = () => ({ provider: ttsProvider(), keyVariable: keyName() || null, voice: chosen?.name || (process.env.RELAY_TTS_VOICE_ID ? 'chosen voice' : '') });
