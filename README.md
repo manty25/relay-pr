@@ -137,13 +137,14 @@ CSV from the same page (a `tags` column is supported). "Remove" deletes someone 
 a researched person and blocks their address from being collected again. Over time this becomes your own
 media database organised by topic, and new campaigns on familiar topics start with a ready list.
 
-### Addresses appear when you pick a journalist
+### Addresses appear when you choose to pitch someone
 
-Researched journalists' addresses are part of Relay's database, so the Journalists page, search results, cards
-and exports show "Address on file · @outlet.com" until that journalist is on one of your campaigns (Relay picked
-them for it, or you added them). From then on the address is visible to you, even if you later remove them.
-Addresses in your own uploaded list always show. Search doesn't match on hidden addresses, and the raw directory
-API is for the administrator (Admin → Export database has everything).
+Researched journalists' addresses are part of Relay's database. Everywhere you'd see one (the Journalists page,
+search, cards, a campaign's media list, pitch previews and exports) it reads "Address on file · @outlet.com" until
+you approve a campaign that pitches that journalist. Relay's own picks for a campaign you haven't approved don't
+count, and the example campaign never does. Once approved, the address stays visible to you even if you later
+edit the list. Addresses in your own uploaded list always show. Search doesn't match on hidden addresses, and the
+raw directory API is for the administrator (Admin → Export database has everything).
 
 ### Journalist cards: who to pitch
 

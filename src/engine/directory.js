@@ -28,9 +28,11 @@ function writeFile(file) {
   fs.writeFileSync(tmp, JSON.stringify(c.data));
   fs.renameSync(tmp, file);
 }
+let version = 0; // bumps on every change, so lookups built from the directory know when to rebuild
+export const directoryVersion = () => version;
 function store(file, list) {
   const c = cached(file);
-  c.data = list; c.dirty = true;
+  c.data = list; c.dirty = true; version++;
   if (!c.timer) { c.timer = setTimeout(() => { try { writeFile(file); } catch (e) { console.error('directory write', e.message); } }, 2000); c.timer.unref?.(); }
 }
 export function flushDirectory() { for (const file of cache.keys()) { try { writeFile(file); } catch (e) { console.error('directory write', e.message); } } }

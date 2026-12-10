@@ -10,7 +10,7 @@ import { contactsForCampaign, deskContactsForCampaign, mergeResearch } from './d
 import { researchJournalists } from './research.js';
 import { apolloEnabled, apolloFill } from './apollo.js';
 import { currentPlan } from '../plans.js';
-import { personById, asContact, fitFor, personKeyOf } from './people.js';
+import { personById, asContact, fitFor, personKeyOf, recordReveals } from './people.js';
 import { outletFacts, enrichCampaignProfiles, outletProfile } from './profiles.js';
 import { writeOffline, quoteParagraph } from '../generate/offline.js';
 import { llmAvailable, writeWithClaude, repairWithClaude, inferCoverage, extractFromWebsite, classifyOutletAreas, tailorPitch, MODEL } from '../generate/claude.js';
@@ -594,6 +594,7 @@ export function approveCampaign(c, by = 'operator') {
   c.approvedBy = by;
   c.status = 'approved';
   saveCampaign(c);
+  recordReveals(c); // you've chosen who to pitch: their addresses are yours to see from now on
   audit({ campaignId: c.id, action: 'approved', by, mode: c.mode });
   return c;
 }

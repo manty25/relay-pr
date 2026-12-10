@@ -9,7 +9,7 @@ import { allPrefs } from './jprefs.js';
 import { currentUser, userFile, readJson, writeJson, listCampaigns, loadCampaign } from '../store.js';
 let mxCache = null, mxAt = 0;
 const harvestMx = () => { if (!mxCache || Date.now() - mxAt > 60000) { mxCache = loadHarvest().mx || {}; mxAt = Date.now(); } return mxCache; };
-import { loadJournalists, saveJournalists, usableEmail, isStale, forgetJournalist } from './directory.js';
+import { loadJournalists, saveJournalists, loadOutlets, usableEmail, isStale, forgetJournalist, directoryVersion } from './directory.js';
 import { findOutlet, outletNamer } from './targeting.js';
 import { outletFacts } from './profiles.js';
 import { parseQuery, matchesQuery } from '../knowledge/search-terms.js';
@@ -43,20 +43,54 @@ function fromJournalist(j, supp) {
   };
 }
 
-// Researched journalists' addresses are Relay's: you see one once that journalist is on one of your campaigns
-// (Relay picked them, or you added them; removing them later doesn't take it back). Your own list is always yours.
+// Researched journalists' addresses are Relay's: you see one once you've chosen to pitch that journalist, i.e.
+// approved a campaign that includes them. Relay's own picks for a campaign you haven't approved don't count, and
+// the example campaign never does. Approvals are also recorded, so editing the list afterwards doesn't hide them.
+// Your own list is always yours.
+const REVEALS = () => userFile('revealed.json');
+const APPROVED = new Set(['approved', 'live', 'monitoring']);
+export function recordReveals(c) {
+  if (!c || c.example) return;
+  const r = readJson(REVEALS(), {});
+  const at = new Date().toISOString();
+  for (const t of c.targets || []) if (t.email && !t.demo) r[String(t.email).toLowerCase()] ||= at;
+  writeJson(REVEALS(), r);
+  revealCache.key = null;
+}
 let revealCache = { key: null, set: new Set() };
 export function revealedEmails() {
-  const camps = listCampaigns();
+  const camps = listCampaigns().filter((s) => !s.example && (APPROVED.has(s.status) || s.launchedAt));
   const key = `${currentUser() || ''}|${camps.map((c) => `${c.id}:${c.updatedAt || c.createdAt}`).join(',')}`;
-  if (revealCache.key === key) return revealCache.set;
-  const set = new Set();
-  for (const s of camps) {
-    const c = loadCampaign(s.id);
-    for (const t of [...(c?.targets || []), ...(c?.removedTargets || [])]) if (t.email && !t.demo) set.add(String(t.email).toLowerCase());
+  if (revealCache.key !== key) {
+    const set = new Set();
+    for (const s of camps) for (const t of loadCampaign(s.id)?.targets || []) if (t.email && !t.demo) set.add(String(t.email).toLowerCase());
+    revealCache = { key, set };
   }
-  revealCache = { key, set };
-  return set;
+  const recorded = Object.keys(readJson(REVEALS(), {}));
+  return recorded.length ? new Set([...revealCache.set, ...recorded]) : revealCache.set;
+}
+// Every address that came from Relay's research (reporters and outlet desks).
+let dirCache = { v: -1, set: new Set() };
+export function researchedEmails() {
+  if (dirCache.v !== directoryVersion() || dirCache.v === -1) {
+    const set = new Set();
+    for (const j of loadJournalists()) for (const e of j.emails || []) set.add(String(e.address).toLowerCase());
+    for (const o of loadOutlets()) for (const e of o.emails || []) set.add(String(e.address).toLowerCase());
+    dirCache = { v: directoryVersion(), set };
+  }
+  return dirCache.set;
+}
+// A campaign as the browser gets it: researched addresses you haven't chosen yet say only that one is on file.
+export function campaignForViewer(c) {
+  if (!c) return c;
+  const revealed = revealedEmails(), dir = researchedEmails();
+  const own = new Set(loadContacts().map((x) => String(x.email).toLowerCase()));
+  const hide = (e) => { const k = String(e || '').toLowerCase(); return Boolean(k) && dir.has(k) && !own.has(k) && !revealed.has(k); };
+  const mask = (o) => (o && hide(o.email) ? { ...o, email: '', addressHidden: true, emailDomain: String(o.email).split('@')[1] || '', emailSource: '' } : o);
+  const out = { ...c, targets: (c.targets || []).map(mask), removedTargets: (c.removedTargets || []).map(mask) };
+  if (c.assets) out.assets = { ...c.assets, pitches: (c.assets.pitches || []).map(mask), ...(c.assets.followUps ? { followUps: c.assets.followUps.map(mask) } : {}) };
+  if (c.tailoring?.byTarget) out.tailoring = { ...c.tailoring, byTarget: Object.fromEntries(Object.entries(c.tailoring.byTarget).map(([k, v]) => [k, mask(v)])) };
+  return out;
 }
 export const addressVisible = (p, revealed = revealedEmails()) => !p.email || p.kind !== 'journalist' || revealed.has(String(p.email).toLowerCase());
 // What the browser gets: the address, or that there is one (and its domain) until you pick them.

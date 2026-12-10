@@ -73,7 +73,7 @@ const TIP_TEXT = {
 const ob = () => state.me?.onboarding || null;
 // Researched journalists' addresses appear once they're on one of your campaigns; until then the row says one is on file.
 const reachable = (x) => Boolean(x.email || x.addressHidden);
-const HIDDEN_TIP = 'Relay has a verified address for this journalist. It appears once you add them to a campaign, and Relay sends the pitch from your address either way.';
+const HIDDEN_TIP = 'Relay has a verified address for this journalist. It appears once you approve a campaign that pitches them (the example campaign doesn’t count). Relay sends the pitch either way.';
 const hiddenAddress = (x) => h('div', { class: 'small hiddenaddr', title: HIDDEN_TIP }, h('span', { class: 'lock', 'aria-hidden': 'true' }), `Address on file${x.emailDomain ? ` · @${x.emailDomain}` : ''}`);
 function seeTip(id) { const o = ob(); if (o && !o.tipsSeen.includes(id)) o.tipsSeen.push(id); api('onboarding', { method: 'POST', body: { tip: id } }).catch(() => {}); }
 function tip(id) {
@@ -542,7 +542,7 @@ function assets(c) {
         cur = i; const p = all[i];
         rows.forEach((r, k) => r.classList.toggle('sel', k === i));
         subj.value = p.subject; body.value = p.body;
-        meta.textContent = `To ${p.name} <${p.email}> · ${fmt.dt(p.sendAt, c.brief.timezone)}${p.demo ? ' · test desk, never delivered' : ''}`;
+        meta.textContent = `To ${p.name}${p.email ? ` <${p.email}>` : p.addressHidden ? ` (address on file at @${p.emailDomain}; shown once you approve)` : ''} · ${fmt.dt(p.sendAt, c.brief.timezone)}${p.demo ? ' · test desk, never delivered' : ''}`;
         const r = c.tailoring?.byTarget?.[p.targetId];
         why.replaceChildren(...(r && r.email === p.email && p.kind !== 'follow_up' ? [
           h('div', { class: 'spread', style: 'gap:8px' }, h('strong', {}, 'Why this reporter'), h('div', { class: 'row', style: 'gap:6px' }, fitChip(r), p.tailored ? badge('Written for them') : null)),
@@ -799,7 +799,7 @@ async function openCard(id, campaignId, { refresh = false } = {}) {
       h('p', { class: 'small muted', style: 'margin:6px 0 0' }, 'Relay applies these automatically for every sender.')) : null,
     h('section', { class: 'cardsec' }, h('h4', {}, 'Contact'),
       h('div', { style: 'margin-top:10px' }, p.email || (p.addressHidden ? hiddenAddress(p) : h('span', { class: 'muted' }, 'No address yet'))),
-      h('div', { class: 'small muted' }, p.sources.includes('list') ? 'From your uploaded list' : p.kind === 'desk' ? 'Outlet desk / test address' : p.addressHidden ? 'Found and verified by Relay. The address appears once you add them to a campaign' : p.email ? 'Found and verified by Relay' : '', p.verifiedAt && !p.sources.includes('list') ? ` · checked ${p.verifiedAt.slice(0, 10)}` : ''),
+      h('div', { class: 'small muted' }, p.sources.includes('list') ? 'From your uploaded list' : p.kind === 'desk' ? 'Outlet desk / test address' : p.addressHidden ? 'Found and verified by Relay. The address appears once you approve a campaign that pitches them' : p.email ? 'Found and verified by Relay' : '', p.verifiedAt && !p.sources.includes('list') ? ` · checked ${p.verifiedAt.slice(0, 10)}` : ''),
       Object.keys(p.social || {}).length ? h('div', { class: 'src', style: 'margin-top:8px' }, ...Object.entries(p.social).map(([k, v]) => badge(`${k}: ${v}`))) : null,
       p.profileUrl ? h('div', { class: 'small', style: 'margin-top:6px' }, h('a', { href: p.profileUrl, target: '_blank', rel: 'noopener' }, 'Author page ↗')) : null)].filter(Boolean));
 }
@@ -845,7 +845,7 @@ async function media(c) {
           h('div', { class: 'small muted' }, t.demo ? 'News desk' : t.desk ? h('span', { class: 'badge inbox', title: INBOX_TIP }, 'Shared inbox') : t.outlet, t.outletLine ? h('span', {}, ` · ${shortLine(t.outletLine).split(' · ').slice(0, 2).join(' · ')}`) : null),
           t.prefs?.claimed ? h('div', { class: 'small jnote' }, badge('Set their own preferences', 'ok'), t.prefs.notes ? ` “${t.prefs.notes}”` : '') : null,
           t.recentArticle && !t.demo ? h('div', { class: 'small lastwrote' }, `${t.desk ? `${t.outlet} published` : 'Wrote'}${t.recentArticle.date ? ` ${fmt.rel(t.recentArticle.date)}` : ''}: “${t.recentArticle.title.slice(0, 70)}”`) : null),
-        h('td', {}, h('div', { class: 'small' }, t.email), h('div', { class: 'src' }, badge(sl, sk), t.manual ? badge('Added by you') : null,
+        h('td', {}, t.addressHidden ? hiddenAddress(t) : h('div', { class: 'small' }, t.email), h('div', { class: 'src' }, badge(sl, sk), t.manual ? badge('Added by you') : null,
           null)),
         h('td', {}, roleSel),
         h('td', { class: 'num' }, t.score),
@@ -915,7 +915,7 @@ async function media(c) {
     othersBox,
     c.removedTargets?.length ? h('details', { class: 'more' }, h('summary', {}, `Removed from this campaign (${c.removedTargets.length})`, h('span', { class: 'muted small' }, ' — restore anyone')),
       h('ul', { class: 'list' }, ...c.removedTargets.map((r) => h('li', { style: 'display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center' },
-        h('span', {}, r.name, h('span', { class: 'small muted' }, ` · ${r.outlet} · ${r.email}`)),
+        h('span', {}, r.name, h('span', { class: 'small muted' }, ` · ${r.outlet}${r.email ? ` · ${r.email}` : ''}`)),
         locked ? null : h('button', { class: 'link', type: 'button', onclick: () => selectionPatch(c, { restore: [r.key] }, `Restored ${r.name}`) }, 'Restore'))))) : null,
     c.targeting.suggestions?.length ? h('section', { class: 'sec' }, h('h4', {}, 'Outlets that covered this recently — no journalist known yet', h('a', { href: '#/journalists' }, 'Import contacts →')),
       h('ul', { class: 'list' }, ...c.targeting.suggestions.map((x) => h('li', {}, h('span', { class: 'o', style: 'font-family:var(--serif);font-size:18px' }, x.outlet), x.article ? h('small', { class: 'muted', style: 'display:block' }, `“${x.article.title}”`) : null)))) : null);
@@ -1128,7 +1128,7 @@ async function viewJournalists() {
       }))))
       : h('div', { class: 'empty' }, h('h2', {}, data.stats.total || show === 'dnc' ? 'Nobody matches' : 'No journalists yet'), h('p', {}, data.stats.total || show === 'dnc' ? 'Try another search or filter.' : 'Import your contact list above, or build a campaign — Relay researches the reporters who cover your topic and adds them here.')),
     data.hidden > 0 ? h('div', { class: 'banner', style: 'margin-top:20px' }, `${data.hidden} more researched journalists match. Pro shows your whole database. `, h('a', { href: '#/plans' }, 'See plans →')) : null,
-    h('p', { class: 'small muted', style: 'margin-top:20px' }, '“Your list” is what you upload — Relay never changes or shares it. “Researched” journalists are found and kept up to date by Relay; their addresses appear once you add them to a campaign. Tags are yours: use them to group journalists, then add a whole tag to a campaign.'));
+    h('p', { class: 'small muted', style: 'margin-top:20px' }, '“Your list” is what you upload — Relay never changes or shares it. “Researched” journalists are found and kept up to date by Relay; their addresses appear once you approve a campaign that pitches them. Tags are yours: use them to group journalists, then add a whole tag to a campaign.'));
   refreshBulk();
 }
 

@@ -51,18 +51,36 @@ test('the address can’t be fished out by search, the card or an export', async
   assert.equal((await call('/api/directory')).status, 403, 'the raw directory is for the administrator');
 });
 
-test('once you add them to a campaign, the address is yours to see — and stays visible if you remove them', async () => {
+test('adding him to a campaign isn’t enough: the address appears once you approve the campaign, and stays', async () => {
   const brief = { ...relay.SAMPLE_BRIEF, news: 'Northwind Aero wins a $40 million Air Force contract for drone detection radar.', org: 'Northwind Aero' };
   const c = (await call('/api/campaigns', { method: 'POST', body: { brief, research: false } })).body;
-  assert.equal((await call(`/api/campaigns/${c.id}`, { method: 'PATCH', body: { selection: { add: ['j:aaron-mehta@breakingdefense.com'] } } })).status, 200);
-  let aaron = (await row()).find((r) => r.name === 'Aaron Mehta');
-  assert.equal(aaron.email, 'amehta@breakingmedia.com');
-  assert.ok(!aaron.addressHidden);
-  const card = (await call(`/api/people/${encodeURIComponent('j:aaron-mehta@breakingdefense.com')}/card`)).body;
-  assert.equal(card.person.email, 'amehta@breakingmedia.com');
+  const patched = (await call(`/api/campaigns/${c.id}`, { method: 'PATCH', body: { selection: { add: ['j:aaron-mehta@breakingdefense.com'] } } })).body;
+  const t = patched.targets.find((x) => x.name === 'Aaron Mehta');
+  assert.ok(t, 'he is on the media list');
+  assert.equal(t.email, ''); assert.equal(t.addressHidden, true); assert.equal(t.emailDomain, 'breakingmedia.com');
+  const got = (await call(`/api/campaigns/${c.id}`)).body;
+  assert.doesNotMatch(JSON.stringify(got), /amehta@breakingmedia\.com/, 'not in the media list, pitches, follow-ups or tailoring');
+  assert.doesNotMatch(String((await call(`/api/campaigns/${c.id}/media-list.csv`)).body), /amehta@/);
+  assert.equal((await row()).find((r) => r.name === 'Aaron Mehta').addressHidden, true);
+
+  const approved = (await call(`/api/campaigns/${c.id}/approve`, { method: 'POST', body: {} })).body;
+  assert.equal(approved.targets.find((x) => x.name === 'Aaron Mehta').email, 'amehta@breakingmedia.com');
+  assert.equal((await row()).find((r) => r.name === 'Aaron Mehta').email, 'amehta@breakingmedia.com');
+  // Editing the list afterwards un-approves the campaign, but what you've chosen stays visible.
   await call(`/api/campaigns/${c.id}`, { method: 'PATCH', body: { selection: { remove: ['j:aaron-mehta@breakingdefense.com'] } } });
-  aaron = (await row()).find((r) => r.name === 'Aaron Mehta');
-  assert.equal(aaron.email, 'amehta@breakingmedia.com');
+  assert.equal((await row()).find((r) => r.name === 'Aaron Mehta').email, 'amehta@breakingmedia.com');
+});
+
+test('the example campaign never reveals anyone', async () => {
+  const other = auth.findOrCreateUser({ email: 'example@else.example' });
+  const ck = auth.createSession({ headers: {} }, other).split(';')[0];
+  const ex = await (await fetch(`${base}/api/campaigns`, { method: 'POST', headers: { cookie: ck, origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ example: true }) })).json();
+  assert.equal(ex.example, true);
+  await fetch(`${base}/api/campaigns/${ex.id}`, { method: 'PATCH', headers: { cookie: ck, origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ selection: { add: ['j:aaron-mehta@breakingdefense.com'] } }) });
+  const ap = await (await fetch(`${base}/api/campaigns/${ex.id}/approve`, { method: 'POST', headers: { cookie: ck, origin: base, 'content-type': 'application/json' }, body: '{}' })).json();
+  assert.doesNotMatch(JSON.stringify(ap), /amehta@breakingmedia\.com/);
+  const rows = (await (await fetch(`${base}/api/people`, { headers: { cookie: ck } })).json()).rows;
+  assert.equal(rows.find((r) => r.name === 'Aaron Mehta').addressHidden, true);
 });
 
 test('another account hasn’t picked him, so it still sees only “address on file”', async () => {

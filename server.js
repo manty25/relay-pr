@@ -29,7 +29,7 @@ import { runResearch, researchState, researchEnabled, runTailoring, tailoringSta
 import { searchDirectory, directoryStats, forgetJournalist, directoryCsv, flushDirectory } from './src/engine/directory.js';
 import { currentPlan, PLANS, upgradeUrl } from './src/plans.js';
 import { apolloEnabled, apolloCap } from './src/engine/apollo.js';
-import { listPeople, allTags, peopleStats, tagPeople, removePerson, personById, personKeyOf, fitFor, colleaguesOf, editContact, forViewer } from './src/engine/people.js';
+import { listPeople, allTags, peopleStats, tagPeople, removePerson, personById, personKeyOf, fitFor, colleaguesOf, editContact, forViewer, campaignForViewer } from './src/engine/people.js';
 import { findReportersAt, startInboxUpgrade, inboxJobStatus } from './src/engine/staff.js';
 import { greeting as greetingFor } from './src/engine/inbox.js';
 import { brandName, brandText, brandSource, setBrandName, DEFAULT_BRAND, B } from './src/brand.js';
@@ -433,7 +433,7 @@ async function api(req, res, parts, url) {
     const body = await readBody(req);
     const input = body.brief && String(body.brief.news || '').trim() ? body.brief : SAMPLE_BRIEF;
     const { campaign } = await runTestCampaign(input, { useClaude: body.useClaude, discover: body.discover });
-    return send(res, 201, campaign);
+    return send(res, 201, campaignForViewer(campaign));
   }
 
   if (a === 'contacts') {
@@ -464,23 +464,23 @@ async function api(req, res, parts, url) {
         const tailorAfter = () => (tailorEnabled() ? runTailoring(c.id) : null);
         if (researchEnabled() && body.research !== false) runResearch(c.id).then(tailorAfter).catch((e) => console.error('research/tailoring', e.message));
         else if (process.env.RELAY_OFFLINE !== '1') Promise.resolve().then(tailorAfter).catch((e) => console.error('tailoring', e.message));
-        return send(res, 201, { ...c, research: { status: researchEnabled() ? 'running' : 'off' } });
+        return send(res, 201, { ...campaignForViewer(c), research: { status: researchEnabled() ? 'running' : 'off' } });
       } catch (e) { throw new HttpError(400, e.message); }
     }
     const camp = getCampaign(b);
-    if (!c2 && m === 'GET') return send(res, 200, camp);
+    if (!c2 && m === 'GET') return send(res, 200, campaignForViewer(camp));
     if (!c2 && m === 'PATCH') {
       const body = await readBody(req);
       const c = await updateCampaign(camp, body);
       exportCampaignFiles(c);
       // New reporters on the list (or an edited story) get their tailored pitch in the background.
       if ((body.selection || body.brief) && tailorEnabled() && process.env.RELAY_OFFLINE !== '1' && !c.jobs?.length) runTailoring(c.id, { holdBack: !body.selection }).catch((e) => console.error('tailoring', e.message));
-      return send(res, 200, c);
+      return send(res, 200, campaignForViewer(c));
     }
     if (!c2 && m === 'DELETE') { deleteCampaign(camp.id); return send(res, 200, { ok: true }); }
     try {
-      if (c2 === 'approve' && m === 'POST') return send(res, 200, approveCampaign(camp, (await readBody(req)).by || 'operator'));
-      if (c2 === 'launch' && m === 'POST') { const c = await launchCampaign(camp); return send(res, 200, c); }
+      if (c2 === 'approve' && m === 'POST') return send(res, 200, campaignForViewer(approveCampaign(camp, (await readBody(req)).by || 'operator')));
+      if (c2 === 'launch' && m === 'POST') { const c = await launchCampaign(camp); return send(res, 200, campaignForViewer(c)); }
       if (c2 === 'run-due' && m === 'POST') return send(res, 200, await runJobs(camp));
       if (c2 === 'research' && m === 'GET') return send(res, 200, researchState(camp.id));
       if (c2 === 'research' && m === 'POST') {
@@ -490,9 +490,9 @@ async function api(req, res, parts, url) {
       }
       if (c2 === 'simulate' && m === 'POST') {
         if (camp.mode !== 'test') throw new HttpError(400, 'Simulation is only available for test campaigns.');
-        const c = simulateOutcomes(camp); fs.writeFileSync(path.join(campaignDir(c.id), 'report.html'), reportHtml(c)); return send(res, 200, c);
+        const c = simulateOutcomes(camp); fs.writeFileSync(path.join(campaignDir(c.id), 'report.html'), reportHtml(c)); return send(res, 200, campaignForViewer(c));
       }
-      if (c2 === 'monitor' && m === 'POST') return send(res, 200, await monitorCampaign(camp));
+      if (c2 === 'monitor' && m === 'POST') return send(res, 200, campaignForViewer(await monitorCampaign(camp)));
       if (c2 === 'replies' && m === 'POST') { const ev = logReply(camp, await readBody(req)); saveCampaign(camp); return send(res, 200, ev); }
       if (c2 === 'coverage' && m === 'POST') { const ev = addCoverage(camp, await readBody(req)); saveCampaign(camp); return send(res, 200, ev || { duplicate: true }); }
       if (c2 === 'test-email' && m === 'POST') {
@@ -513,8 +513,8 @@ async function api(req, res, parts, url) {
       if (c2 === 'roles' && m === 'GET') return send(res, 200, rolesAllowed(camp));
       if (c2 === 'report' && m === 'GET') return send(res, 200, computeReport(camp));
       if (c2 === 'report.html' && m === 'GET') return send(res, 200, reportHtml(camp), TYPES['.html']);
-      if (c2 === 'media-list.csv' && m === 'GET') return send(res, 200, contactsCsv(camp.targets), TYPES['.csv']);
-      if (c2 === 'export.json' && m === 'GET') return send(res, 200, camp);
+      if (c2 === 'media-list.csv' && m === 'GET') return send(res, 200, contactsCsv(campaignForViewer(camp).targets), TYPES['.csv']);
+      if (c2 === 'export.json' && m === 'GET') return send(res, 200, campaignForViewer(camp));
       if (c2 === 'newsroom-preview' && m === 'GET') return send(res, 200, camp.assets.newsroomHtml, TYPES['.html']);
       if (c2 === 'outbox' && m === 'GET') {
         if (!rest.length) return send(res, 200, outboxFiles(camp.id));
