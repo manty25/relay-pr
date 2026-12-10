@@ -220,6 +220,23 @@ Setup:
 The webhook only accepts requests signed with that secret. The Resend API key needs full access (not sending-only),
 because Relay fetches each reply's text through the API.
 
+### Talk it through (voice interview)
+
+Instead of typing, press **Talk it through instead** under the news box. Relay interviews you like a PR
+consultant would, one question at a time:
+- **Spoken questions:** questions are read aloud, and you can mute them.
+- **Spoken answers:** you answer out loud with live captions, or type any answer.
+- **Running checklist:** **What Relay has so far** fills in as you talk.
+- **Finish:** **Fill in the form** copies everything into the fields for you to check before building.
+
+**With Claude**, the interviewer picks the most useful next question (what's new and why now, the numbers, who it's
+for, the spokesperson and a quote in their own words, the date, the website). It asks for something concrete when
+an answer is vague, takes details only from what you said, and stops when it has enough, usually 6–10 questions.
+**Without Claude**, it asks a fixed set of nine questions.
+
+Voice uses the browser's own speech services: speech-to-text works in Chrome, Edge and Safari, and Firefox falls
+back to typing. In Chrome the audio is processed by Google's speech service. Only the text reaches Relay.
+
 ### The New Campaign page
 
 - **Sector (optional, in The basics):** leave it empty and Relay works it out (its guess shows in the box); type one

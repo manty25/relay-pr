@@ -225,6 +225,23 @@ async function viewNew() {
   const buildBtn = h('button', { class: 'btn pri', type: 'button', onclick: () => submit(false) }, 'Build the campaign', kbd('⌘↵'));
   const testBtn = h('button', { class: 'btn ghost', type: 'button', onclick: () => submit(true) }, 'Run a full test', kbd('⇧⌘↵'));
 
+  // Fills the form from an interview (only the fields it captured; your own typing elsewhere is kept).
+  function applyBrief(b) {
+    const set = (el, v) => { if (v) { el.value = v; touched.add(el); } };
+    const setF = (n, v) => { if (v && form.elements[n]) form.elements[n].value = v; };
+    set(news, b.news); set(org, b.org); set(city, b.city); set(sector, b.sector); set(spk, b.spokespersonName);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(b.launchDate || '')) when.value = b.launchDate;
+    if (b.areaName) { areaScope.value = 'local'; areaName.hidden = false; areaName.value = b.areaName; areaHint.textContent = AREA_HINT.local; }
+    if (b.website) site.value = b.website;
+    setF('spokespersonTitle', b.spokespersonTitle); setF('quote', b.quote); setF('audience', b.audience); setF('about', b.about);
+    setF('contactName', b.contactName); setF('contactEmail', b.contactEmail);
+    if (b.facts?.length) { const el = form.elements.facts; const have = el.value.toLowerCase(); el.value = [el.value.trim(), ...b.facts.filter((f) => !have.includes(f.toLowerCase()))].filter(Boolean).join('\n'); }
+    details.open = true;
+    suggested(org, orgHint, 'Who is announcing this.'); suggested(city, cityHint, 'For the dateline: “AUSTIN, Texas —”.');
+    preview();
+    news.focus();
+    toast('Filled in from your interview — check the details, then build.');
+  }
   function readBrief() {
     const d = Object.fromEntries(new FormData(form));
     return {
@@ -264,6 +281,9 @@ async function viewNew() {
       h('div', { class: 'eyebrow' }, `New campaign · ${today}`),
       h('h1', { class: 'hero' }, 'What’s the ', h('em', {}, 'story'), '?'),
       h('div', { class: 'newsbox' }, h('div', { class: 'bar eyebrow' }, h('span', {}, 'The news, in a sentence'), h('span', {}, kbd('⌘↵'), ' to build')), news),
+      h('div', { class: 'talkrow' },
+        h('button', { class: 'btn ghost talk', type: 'button', onclick: () => openInterview(applyBrief) }, h('span', { class: 'micdot', 'aria-hidden': 'true' }), 'Talk it through instead'),
+        h('span', { class: 'small muted' }, 'A short spoken interview: Relay asks, you answer, and the form fills itself.')),
       reads,
       basics,
       siteRow,
@@ -1088,7 +1108,97 @@ async function viewPlans() {
 // ------------------------------------------------------------------ command palette & shortcuts
 
 let overlay = null;
-function closeOverlay() { if (overlay) { overlay.remove(); overlay = null; } }
+// ------------------------------------------------------------------ voice interview
+
+// A short spoken (or typed) intake interview. Speech-to-text and the spoken questions use the browser's own
+// speech services; the interviewer (Claude, or a fixed script without it) runs on the server.
+function openInterview(onFill) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const tts = 'speechSynthesis' in window;
+  let muted = false; try { muted = localStorage.getItem('relay.voice.muted') === '1'; } catch { /* private mode */ }
+  const st = { messages: [], brief: {}, checklist: [], done: false, busy: false, rec: null, closed: false, finalText: '', silence: null };
+  const log = h('div', { class: 'ivlog', 'aria-live': 'polite' });
+  const caption = h('div', { class: 'ivcaption' });
+  const status = h('div', { class: 'small muted ivstatus' });
+  const checks = h('ul', { class: 'ivchecks' });
+  const typed = h('input', { type: 'text', placeholder: SR ? 'Or type your answer…' : 'Type your answer…', 'aria-label': 'Your answer' });
+  const mic = h('button', { class: 'ivmic', type: 'button', 'aria-label': 'Answer by voice', disabled: !SR, onclick: () => (st.rec ? stopListening() : listen()) }, h('span', { 'aria-hidden': 'true' }, '●'));
+  const muteBtn = h('button', { class: 'link', type: 'button', onclick: () => { muted = !muted; try { localStorage.setItem('relay.voice.muted', muted ? '1' : '0'); } catch { /* ignore */ } if (muted) speechSynthesis?.cancel(); muteBtn.textContent = muted ? 'Read questions aloud' : 'Mute questions'; } }, muted ? 'Read questions aloud' : 'Mute questions');
+  const fillBtn = h('button', { class: 'btn pri', type: 'button', disabled: true, onclick: () => { const b = st.brief; closeOverlay(); onFill(b); } }, 'Fill in the form');
+  const say = (role, text) => { log.append(h('div', { class: `ivmsg ${role}` }, text)); log.scrollTop = log.scrollHeight; };
+  const drawChecks = () => checks.replaceChildren(...st.checklist.map((c) => h('li', { class: c.value ? 'got' : '' }, h('span', { class: 'ivtick', 'aria-hidden': 'true' }, c.value ? '✓' : '○'), h('span', {}, h('strong', {}, c.label), c.value ? h('span', { class: 'muted' }, ` — ${c.value.length > 90 ? `${c.value.slice(0, 90)}…` : c.value}`) : ''))));
+  const speak = (text) => new Promise((resolve) => {
+    if (muted || !tts || st.closed) return resolve();
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = navigator.language || 'en-US'; u.rate = 1.02;
+    u.onend = resolve; u.onerror = resolve;
+    speechSynthesis.speak(u);
+  });
+  async function turn(answer) {
+    if (st.busy || st.closed) return;
+    if (answer) { st.messages.push({ role: 'user', text: answer }); say('user', answer); }
+    st.busy = true; status.textContent = 'Thinking…'; mic.disabled = true;
+    try {
+      const r = await api('interview', { method: 'POST', body: { messages: st.messages, brief: st.brief } });
+      if (st.closed) return;
+      st.brief = r.brief; st.checklist = r.checklist || []; st.done = r.done;
+      st.messages.push({ role: 'interviewer', text: r.say }); say('interviewer', r.say);
+      drawChecks();
+      fillBtn.disabled = !st.brief.news;
+      if (st.done) { fillBtn.classList.add('ready'); status.textContent = 'All set — fill in the form, or keep adding details.'; }
+      else status.textContent = SR ? 'Listening starts after the question. Tap the button to stop or answer again.' : 'Type your answer below.';
+      st.busy = false; mic.disabled = !SR;
+      await speak(r.say);
+      if (!st.done && SR && !st.closed) listen();
+      else typed.focus();
+    } catch (e) { st.busy = false; mic.disabled = !SR; status.textContent = `Something went wrong: ${e.message}. Try again or type your answer.`; }
+  }
+  function listen() {
+    if (!SR || st.rec || st.busy || st.closed) return;
+    speechSynthesis?.cancel();
+    const rec = new SR();
+    rec.lang = navigator.language || 'en-US'; rec.interimResults = true; rec.continuous = true;
+    st.finalText = ''; caption.textContent = ''; st.rec = rec;
+    mic.classList.add('on'); mic.setAttribute('aria-label', 'Stop and send your answer');
+    status.textContent = 'Listening… pause for a moment when you’re done.';
+    const finishSoon = () => { clearTimeout(st.silence); st.silence = setTimeout(() => stopListening(), 2200); };
+    rec.onresult = (e) => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) { const r = e.results[i]; if (r.isFinal) st.finalText += `${r[0].transcript} `; else interim += r[0].transcript; }
+      caption.textContent = `${st.finalText}${interim}`.trim();
+      finishSoon();
+    };
+    rec.onerror = (e) => {
+      status.textContent = e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Microphone access is blocked — allow it in the browser, or type your answers.' : e.error === 'no-speech' ? 'I didn’t catch that — tap the button and try again, or type.' : `Voice input stopped (${e.error}). You can type instead.`;
+    };
+    rec.onend = () => {
+      clearTimeout(st.silence); st.rec = null; mic.classList.remove('on'); mic.setAttribute('aria-label', 'Answer by voice');
+      const text = (st.finalText || caption.textContent).trim();
+      caption.textContent = '';
+      if (text && !st.closed) turn(text);
+    };
+    try { rec.start(); } catch { st.rec = null; mic.classList.remove('on'); }
+  }
+  function stopListening() { clearTimeout(st.silence); try { st.rec?.stop(); } catch { /* already stopped */ } }
+  typed.addEventListener('keydown', (e) => { if (e.key === 'Enter' && typed.value.trim()) { e.preventDefault(); stopListening(); const v = typed.value.trim(); typed.value = ''; turn(v); } });
+
+  const sheet = h('div', { class: 'sheet ivsheet', role: 'dialog', 'aria-label': 'Talk it through' },
+    h('div', { class: 'ivhead' }, h('div', {}, h('div', { class: 'eyebrow' }, 'Talk it through'), h('div', { class: 'small muted' }, SR ? 'Answer out loud, or type. You can stop any time and fill in the rest by hand.' : 'Voice input isn’t available in this browser (try Chrome, Edge or Safari) — type your answers instead.')),
+      h('div', { class: 'row', style: 'gap:12px' }, tts ? muteBtn : null, h('button', { class: 'drawer-x', type: 'button', 'aria-label': 'Close', onclick: closeOverlay, style: 'position:static' }, '×'))),
+    h('div', { class: 'ivbody' },
+      h('div', { class: 'ivconvo' }, log, caption,
+        h('div', { class: 'ivinput' }, mic, h('div', { style: 'flex:1;min-width:0' }, typed))),
+      h('aside', { class: 'ivside' }, h('div', { class: 'eyebrow', style: 'margin-bottom:8px' }, 'What Relay has so far'), checks)),
+    h('div', { class: 'ivfoot' }, status, h('div', { class: 'row', style: 'gap:8px' }, h('button', { class: 'btn ghost', type: 'button', onclick: closeOverlay }, 'Cancel'), fillBtn)),
+    SR ? h('p', { class: 'small muted ivnote' }, 'Speech is turned into text by your browser’s speech service (in Chrome, Google’s). Only the text is sent to Relay.') : null);
+  openOverlay(sheet);
+  overlay.classList.add('ivscrim');
+  overlay._cleanup = () => { st.closed = true; stopListening(); try { speechSynthesis?.cancel(); } catch { /* ignore */ } };
+  turn(null);
+}
+
+function closeOverlay() { if (overlay) { try { overlay._cleanup?.(); } catch { /* ignore */ } overlay.remove(); overlay = null; } }
 function openOverlay(sheet) {
   closeOverlay();
   overlay = h('div', { class: 'scrim', onmousedown: (e) => { if (e.target === overlay) closeOverlay(); } }, sheet);

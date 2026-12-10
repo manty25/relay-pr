@@ -27,7 +27,8 @@ function applyAnswer(brief, field, text, today) {
   else if (field === 'spokesperson') { const m = t.match(/^(.+?)(?:,|\s+who(?:'s| is)\s+(?:our|the)?|\s+(?:our|the)\s+)\s*(.+)$/i); brief.spokespersonName = clean(m ? m[1] : t); brief.spokespersonTitle = clean(m?.[2] || '').replace(/\.$/, ''); }
   else if (field === 'website') brief.website = (t.match(/[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?/i) || [''])[0].replace(/\.$/, '').toLowerCase();
   else if (field === 'launchDate') { const d = new Date(/\d{4}/.test(t) ? t : `${t} ${today.slice(0, 4)}`); brief.launchDate = /whenever|best|any ?time|asap|soon/i.test(t) || isNaN(d) ? '' : d.toISOString().slice(0, 10); }
-  else brief[field] = t.replace(/\.$/, field === 'news' || field === 'quote' ? '.' : '');
+  else if (field === 'news' || field === 'quote') brief[field] = /[.!?]$/.test(t) ? t : `${t}.`;
+  else brief[field] = t.replace(/\.$/, '');
 }
 
 const merge = (prev, next) => {
