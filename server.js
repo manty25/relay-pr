@@ -67,11 +67,13 @@ function serveFile(res, root, rel) {
   fs.createReadStream(target).pipe(res);
 }
 
-// Operator access for scripts (RELAY_PASSWORD over HTTP Basic): acts as the owner account.
+// Operator access for scripts (RELAY_PASSWORD over HTTP Basic plus an `X-Relay-Operator: 1` header): acts as the
+// owner account. The extra header matters: browsers remember Basic passwords from before sign-in existed and keep
+// sending them, and that must not skip the sign-in page.
 function basicOk(req) {
   const pw = process.env.RELAY_PASSWORD;
   const h = req.headers.authorization || '';
-  if (!pw || !h.startsWith('Basic ')) return false;
+  if (!pw || !h.startsWith('Basic ') || req.headers['x-relay-operator'] !== '1') return false;
   const given = Buffer.from(Buffer.from(h.slice(6), 'base64').toString().split(':').slice(1).join(':'));
   const want = Buffer.from(pw);
   return given.length === want.length && timingSafeEqual(given, want);

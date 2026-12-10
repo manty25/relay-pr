@@ -111,7 +111,10 @@ test('changes from another site are refused; the operator password acts as the o
   const a = await signInByCode('ana@example.com');
   assert.equal((await req('/api/campaigns', { cookie: a, body: { brief: { news: 'x' } }, headers: { origin: 'https://evil.example' } })).status, 403);
   process.env.RELAY_PASSWORD = 'op-pass';
-  const op = await req('/api/campaigns', { headers: { authorization: 'Basic ' + Buffer.from('x:op-pass').toString('base64') } });
+  const basic = { authorization: 'Basic ' + Buffer.from('x:op-pass').toString('base64') };
+  assert.equal((await req('/api/campaigns', { headers: basic })).status, 401, 'a password a browser remembers is not enough');
+  assert.equal((await req('/', { headers: basic })).status, 302, 'the app still asks the browser to sign in');
+  const op = await req('/api/campaigns', { headers: { ...basic, 'x-relay-operator': '1' } });
   assert.deepEqual(op.body.map((c) => c.id), ['cmp_legacy1']);
   delete process.env.RELAY_PASSWORD;
 });

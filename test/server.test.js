@@ -85,9 +85,9 @@ test('with sign-in on: app and API need a session (or the operator password); /h
     assert.equal(home.status, 302, 'the app sends you to sign in');
     assert.equal(home.headers.get('location'), '/login');
     assert.equal((await fetch(`${base}/api/campaigns`)).status, 401);
-    const auth = { authorization: 'Basic ' + Buffer.from('relay:s3cret-pass').toString('base64') };
+    const auth = { authorization: 'Basic ' + Buffer.from('relay:s3cret-pass').toString('base64'), 'x-relay-operator': '1' };
     assert.equal((await fetch(`${base}/api/campaigns`, { headers: auth })).status, 200);
-    assert.equal((await fetch(`${base}/api/campaigns`, { headers: { authorization: 'Basic ' + Buffer.from('relay:wrong').toString('base64') } })).status, 401);
+    assert.equal((await fetch(`${base}/api/campaigns`, { headers: { authorization: 'Basic ' + Buffer.from('relay:wrong').toString('base64'), 'x-relay-operator': '1' } })).status, 401);
     assert.notEqual((await fetch(`${base}/newsroom/`)).status, 401);
   } finally { delete process.env.RELAY_PASSWORD; }
 });

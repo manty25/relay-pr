@@ -222,8 +222,8 @@ Users never see where addresses came from.
 **Limiting sign-ups.** Set `RELAY_ALLOWED_EMAILS` to a comma-separated list of addresses and/or `@domains`.
 
 **Sessions** are 30-day HttpOnly, SameSite=Lax cookies, and only hashes of them are stored. Changes from other
-sites are refused. `RELAY_PASSWORD` still works over HTTP Basic as operator access to the API, and acts as the
-owner. Links in emails use `RELAY_PUBLIC_URL` (or Render's own address), never the request's Host header.
+sites are refused. `RELAY_PASSWORD` over HTTP Basic, together with the header `X-Relay-Operator: 1`, gives scripts operator access to
+the API, acting as the owner. A password a browser remembered from before sign-in existed doesn't skip sign-in. Links in emails use `RELAY_PUBLIC_URL` (or Render's own address), never the request's Host header.
 
 ### Sending email
 
