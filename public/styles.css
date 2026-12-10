@@ -641,3 +641,19 @@ body:has(.startercard) .starterwrap { display: none; }
 .hiddenaddr { display: inline-flex; align-items: center; gap: 6px; color: var(--ink2); cursor: help; }
 .hiddenaddr .lock { width: 9px; height: 7px; border-radius: 1.5px; background: currentColor; position: relative; margin-top: 4px; opacity: .8; }
 .hiddenaddr .lock::before { content: ""; position: absolute; left: 1.5px; top: -5px; width: 6px; height: 6px; border: 1.5px solid currentColor; border-bottom: 0; border-radius: 4px 4px 0 0; box-sizing: border-box; }
+/* Phones: the main menu is a second header row (all sections visible; scrolls sideways if needed) */
+.links .short { display: none; }
+@media (max-width: 760px) {
+  .nav { height: auto; grid-template-columns: auto 1fr; padding-top: 10px; }
+  .links { display: flex; grid-column: 1 / -1; grid-row: 2; gap: 20px; overflow-x: auto; scrollbar-width: none; margin: 2px -16px 0; padding: 0 16px; font-size: 14px; }
+  .links::-webkit-scrollbar { display: none; }
+  .links.more { -webkit-mask-image: linear-gradient(to right, #000 82%, transparent); mask-image: linear-gradient(to right, #000 82%, transparent); }
+  .links a { padding: 10px 0 9px; white-space: nowrap; flex: none; }
+  .links .full { display: none; }
+  .links .short { display: inline; }
+}
+@media (max-width: 560px) {
+  /* Phones: the checklist launcher shrinks to its progress ring and count so it covers less of the page */
+  .starterpill { height: 38px; padding: 0 12px 0 10px; gap: 6px; font-size: 13px; }
+  .starterpill .lbl { display: none; } /* the button's label still says "Getting started" to screen readers */
+}

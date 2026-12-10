@@ -114,7 +114,7 @@ function drawStarter() {
     checklistBody(cl, { compact: true }),
     h('button', { class: 'link', type: 'button', onclick: hideChecklist }, 'Hide the checklist'));
   const btn = h('button', { class: 'starterpill', type: 'button', 'aria-haspopup': 'dialog', 'aria-label': `Getting started: ${cl.done} of ${cl.total} done`, onclick: (e) => { e.stopPropagation(); starterPop.hidden = !starterPop.hidden; } },
-    h('span', { class: 'ring', style: `--p:${Math.round((cl.done / cl.total) * 100)}`, 'aria-hidden': 'true' }), 'Getting started', h('span', { class: 'muted' }, ` ${cl.done}/${cl.total}`));
+    h('span', { class: 'ring', style: `--p:${Math.round((cl.done / cl.total) * 100)}`, 'aria-hidden': 'true' }), h('span', { class: 'lbl' }, 'Getting started'), h('span', { class: 'muted' }, ` ${cl.done}/${cl.total}`));
   document.body.append(h('div', { class: 'starterwrap' }, starterPop, btn));
 }
 document.addEventListener('click', closeStarter);
@@ -148,7 +148,20 @@ function setNav(key) {
   for (const a of document.querySelectorAll('[data-nav]')) {
     if (a.dataset.nav === key) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
+  // Phones: the menu is a row that scrolls sideways; keep the current section in view and hint at the rest.
+  const links = $('.links'), cur = links?.querySelector('[aria-current]');
+  if (links && cur && links.scrollWidth > links.clientWidth) {
+    const l = cur.offsetLeft - links.offsetLeft, r = l + cur.offsetWidth;
+    if (l < links.scrollLeft || r > links.scrollLeft + links.clientWidth) links.scrollLeft = Math.max(0, l - 16);
+  }
+  navOverflow();
 }
+function navOverflow() {
+  const l = $('.links');
+  if (l) l.classList.toggle('more', l.scrollWidth > l.clientWidth + 2 && l.scrollLeft + l.clientWidth < l.scrollWidth - 2);
+}
+window.addEventListener('resize', navOverflow);
+$('.links')?.addEventListener('scroll', navOverflow, { passive: true });
 async function loadList() { state.list = await api('campaigns').catch(() => []); return state.list; }
 function render(...nodes) { main.replaceChildren(h('div', { class: 'page' }, ...nodes)); }
 
@@ -1874,7 +1887,7 @@ window.addEventListener('hashchange', () => { route(); window.scrollTo(0, 0); })
 // Who's signed in (accounts on deployments); the account menu sits at the right of the header.
 async function loadMe() {
   try { state.me = await api('me'); } catch { state.me = { user: null, accounts: false, admin: true }; }
-  if (state.me.admin) { const a = document.querySelector('[data-nav="admin"]'); if (a) a.hidden = false; }
+  if (state.me.admin) { const a = document.querySelector('[data-nav="admin"]'); if (a) a.hidden = false; navOverflow(); }
   const u = state.me.user;
   if (!u) return;
   const initial = (u.name || u.email).trim()[0].toUpperCase();
