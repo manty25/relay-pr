@@ -103,3 +103,10 @@ test('a full test run tailors before it launches', async () => {
   assert.ok(campaign.assets.pitches.some((p) => p.tailored));
   assert.equal(campaign.tailoring.summary.status, 'done');
 });
+
+test('a news desk with no articles on record is judged from its outlet’s headlines', () => {
+  const t = { domain: 'gearlab.example.org', demo: true };
+  const got = coverageOf(t, null, [], ['E-bike batteries tested', 'The best folding bikes']);
+  assert.deepEqual(got.map((a) => a.title), ['E-bike batteries tested', 'The best folding bikes']);
+  assert.equal(coverageOf({ ...t, recentArticle: { title: 'Own piece', url: 'https://x.example/a' } }, null, [], ['Headline']).length, 1, 'own work wins');
+});

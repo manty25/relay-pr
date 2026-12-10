@@ -16,6 +16,7 @@ import { newsroomRoot } from './src/distribute/newsroom.js';
 import { resolveLink, recordClick } from './src/distribute/tracking.js';
 import { llmAvailable, MODEL, translateCategory, classifyReply } from './src/generate/claude.js';
 import { verifyWebhook, handleInbound, inboundStatus, webhookSecret } from './src/distribute/inbound.js';
+import { interviewStep } from './src/engine/interview.js';
 import { runHarvest, harvestRunning, coverageReport, loadState as harvestState, addCategory, removeCategory, startHarvestScheduler, harvestEnabled, nextRunAt, harvestHour } from './src/engine/harvest.js';
 import { TOPICS } from './src/knowledge/topics.js';
 import { runResearch, researchState, researchEnabled, runTailoring, tailoringState, tailorEnabled } from './src/engine/campaign.js';
@@ -125,6 +126,7 @@ async function api(req, res, parts, url) {
   if (a === 'knowledge' && m === 'GET') return send(res, 200, { topics: TOPICS.map((t) => ({ id: t.id, label: t.label, wire: t.wire })), channels: CHANNELS, sample: SAMPLE_BRIEF });
   if (a === 'email' && b === 'check' && m === 'GET') return send(res, 200, await checkEmailConnection());
   if (a === 'website' && m === 'POST') { const body = await readBody(req); return send(res, 200, await websiteSuggestions(body.brief || body, { force: Boolean(body.force) })); }
+  if (a === 'interview' && m === 'POST') { const body = await readBody(req); return send(res, 200, await interviewStep({ messages: Array.isArray(body.messages) ? body.messages : [], brief: body.brief || {} })); }
   if (a === 'preview' && m === 'POST') { const body = await readBody(req); return send(res, 200, previewBrief(body.brief || body)); }
   if (a === 'audit' && m === 'GET') return send(res, 200, readAudit(b ? (e) => e.campaignId === b : undefined, 300));
 

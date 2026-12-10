@@ -74,7 +74,7 @@ export async function createCampaign(input, opts = {}) {
   };
 
   const disc = opts.discover === false ? { ok: false, reason: 'discovery disabled', articles: [], query: topicQuery(brief, cls, hint) } : await discoverCoverage(brief, cls, { ...opts, hint });
-  c.discovery = { ok: disc.ok, reason: disc.reason, query: disc.query || topicQuery(brief, cls, hint), articleCount: disc.articles.length, sample: disc.articles.slice(0, 80) };
+  c.discovery = { ok: disc.ok, reason: disc.reason, query: disc.query || topicQuery(brief, cls, hint), articleCount: disc.articles.length, sample: disc.articles.slice(0, 300) };
   await judgeArea(c, disc, opts);
   retarget(c, disc);
   await generateAssets(c, { useClaude: opts.useClaude });
@@ -314,7 +314,7 @@ export function tailoringState(cid) {
   return c?.tailoring?.summary || { status: 'idle' };
 }
 
-export async function runTailoring(cid, { fetchImpl, delayMs, tailor = llmAvailable() ? tailorPitch : null, force = false, concurrency = 4, holdBack = true, pass = 1 } = {}) {
+export async function runTailoring(cid, { fetchImpl, delayMs, tailor = llmAvailable() ? tailorPitch : null, force = false, concurrency = 4, holdBack = true, pass = 1, carry = null } = {}) {
   if (tailorJobs.get(cid)?.status === 'running') return tailorJobs.get(cid);
   const c = loadCampaign(cid);
   if (!c) throw new Error('Campaign not found');
@@ -335,7 +335,8 @@ export async function runTailoring(cid, { fetchImpl, delayMs, tailor = llmAvaila
       let result;
       try {
         const person = t.source === 'import' || t.source === 'directory' ? personById(personKeyOf(t)) : null;
-        const articles = await readArticles(coverageOf(t, person, c.discovery?.sample || []), fetcher);
+        const prof = t.domain ? outletProfile(t.domain, t.outlet) : null;
+        const articles = await readArticles(coverageOf(t, person, c.discovery?.sample || [], prof?.headlines || []), fetcher);
         job.articlesRead += articles.filter((a) => a.read).length;
         result = offlineFit(articles, terms);
         if (tailor && articles.length) {
@@ -344,7 +345,7 @@ export async function runTailoring(cid, { fetchImpl, delayMs, tailor = llmAvaila
             const r = await tailor({
               story: { news: core.news || c.brief.news, detail: core.detail, whyItMatters: core.whyItMatters, facts: buildFactSheet(c.brief).facts.map((f) => f.text) },
               reporter: { name: t.demo ? `${t.outlet} news desk` : t.name, outlet: t.outlet, beats: t.beats || [] },
-              outlet: t.domain ? outletProfile(t.domain, t.outlet) : null, articles, stage: STAGE_OF[t.role] || 'launch',
+              outlet: prof, articles, stage: STAGE_OF[t.role] || 'launch',
             });
             if (r.usage) { usage.input_tokens += r.usage.input_tokens; usage.output_tokens += r.usage.output_tokens; }
             result = r;
@@ -377,17 +378,17 @@ export async function runTailoring(cid, { fetchImpl, delayMs, tailor = llmAvaila
     const vals = fresh.targets.map((t) => fresh.tailoring.byTarget[t.id]).filter((r) => r && r.email);
     fresh.tailoring.heldBack = [...(pass > 1 ? fresh.tailoring.heldBack || [] : []), ...held];
     fresh.tailoring.summary = {
-      status: 'done', finishedAt: new Date().toISOString(), startedAt: job.startedAt, by: job.by, articlesRead: job.articlesRead,
+      status: 'done', finishedAt: new Date().toISOString(), startedAt: carry?.startedAt || job.startedAt, by: job.by, articlesRead: job.articlesRead + (carry?.articlesRead || 0),
       tailored: fresh.assets.pitches.filter((p) => p.tailored).length, reporters: fresh.targets.length,
       strong: vals.filter((r) => r.verdict === 'strong').length, possible: vals.filter((r) => r.verdict === 'possible').length, weak: vals.filter((r) => r.verdict === 'weak').length,
-      heldBack: fresh.tailoring.heldBack.length, usage,
+      heldBack: fresh.tailoring.heldBack.length, usage: { input_tokens: usage.input_tokens + (carry?.usage?.input_tokens || 0), output_tokens: usage.output_tokens + (carry?.usage?.output_tokens || 0) },
     };
     if (usage.input_tokens) fresh.llmUsage = { input_tokens: (fresh.llmUsage?.input_tokens || 0) + usage.input_tokens, output_tokens: (fresh.llmUsage?.output_tokens || 0) + usage.output_tokens };
     saveCampaign(fresh);
     audit({ campaignId: cid, action: 'tailored', ...fresh.tailoring.summary, usage: undefined });
     tailorJobs.delete(cid);
     // Holding reporters back can bring the next-best ones onto the list: tailor those too (once).
-    if (held.length && pass < 2 && fresh.targets.some((t) => !fresh.tailoring.byTarget[t.id])) return runTailoring(cid, { fetchImpl, delayMs, tailor, concurrency, holdBack: true, pass: pass + 1 });
+    if (held.length && pass < 2 && fresh.targets.some((t) => !fresh.tailoring.byTarget[t.id])) return runTailoring(cid, { fetchImpl, delayMs, tailor, concurrency, holdBack: true, pass: pass + 1, carry: fresh.tailoring.summary });
     return fresh.tailoring.summary;
   } catch (e) {
     tailorJobs.delete(cid);

@@ -17,15 +17,17 @@ export const storyHash = (c) => crypto.createHash('sha1').update(JSON.stringify(
 
 // A target's recent articles, newest first: their own work from research/backfill, then the campaign's discovery
 // articles for their outlet (for news desks).
-export function coverageOf(t, person, discoveryArticles = []) {
+export function coverageOf(t, person, discoveryArticles = [], outletHeadlines = []) {
   const raw = person?.raw || {};
   const own = [...(raw.recent || []), ...(raw.recentArticles || []), ...(raw.articles || []), t.recentArticle].filter((a) => a && (a.title || a.url));
   const desk = t.demo || !own.length ? discoveryArticles.filter((a) => a.domain && t.domain && a.domain.replace(/^www\./, '').endsWith(t.domain.replace(/^www\./, '')) && a.url && !/news\.google\.com/.test(a.url)) : [];
+  // A news desk with nothing else on record is judged from the outlet's own recent headlines.
+  const heads = !own.length && !desk.length ? outletHeadlines.slice(0, 8).map((title) => ({ title, url: '', date: '' })) : [];
   const seen = new Set();
-  return [...own, ...desk]
+  return [...own, ...desk, ...heads]
     .filter((a) => { const k = a.url || a.title; if (seen.has(k)) return false; seen.add(k); return true; })
     .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
-    .slice(0, 5)
+    .slice(0, heads.length ? 8 : 5)
     .map((a) => ({ title: String(a.title || '').slice(0, 200), url: a.url || '', date: a.date || '' }));
 }
 
