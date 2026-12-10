@@ -458,7 +458,7 @@ Only list outlets you are confident exist and cover this sector. Up to 30.`;
 export async function proposeSectorOutlets({ label, phrases = [], zone }) {
   const stream = client().beta.messages.stream({
     model: MODEL,
-    max_tokens: 8000,
+    max_tokens: 16000,
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
     thinking: { type: 'adaptive' },

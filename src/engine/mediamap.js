@@ -74,7 +74,10 @@ export async function mapSector(cat, zone, { propose, review, fetchImpl, pause =
   };
   // 1. Claude's view of the sector's important outlets.
   let proposed = [];
-  if (propose) { try { proposed = await propose({ label: cat.label, phrases: cat.phrases, zone }); } catch (e) { proposed = []; } }
+  // Tried twice: a list without Claude's proposals misses the titles everyone expects.
+  for (let attempt = 0; propose && attempt < 2 && !proposed.length; attempt++) {
+    try { proposed = (await propose({ label: cat.label, phrases: cat.phrases, zone })) || []; } catch (e) { console.error('media map proposals', cat.id, zone, e.message); }
+  }
   proposed.filter((o) => o.type !== 'wire').forEach((o, i) => { const c = add(o.domain, { name: o.name, type: o.type, country: o.country, why: o.why }); if (c && !c.claudeRank) c.claudeRank = i + 1; });
   // 2. Who actually covered the sector recently: broad searches in each edition.
   const local = harvest.phrases?.[cat.id] || {};
@@ -103,10 +106,10 @@ export async function mapSector(cat, zone, { propose, review, fetchImpl, pause =
   // outlets with a clear country signal and steady coverage stay.
   const newsOnly = [...cands.values()].filter((c) => !c.claudeRank && c.articles >= 2).sort((a, b) => b.articles - a.articles).slice(0, 40);
   const reviewed = new Map();
-  if (review && newsOnly.length) {
+  for (let attempt = 0; review && newsOnly.length && attempt < 2 && !reviewed.size; attempt++) {
     try {
       const r = await review({ label: cat.label, zone, candidates: newsOnly.map((c) => ({ domain: c.domain, name: c.name, articles: c.articles, titles: c.sample.map((x) => x.title).slice(0, 3) })) });
-      for (const o of r) reviewed.set(registrable(cleanDomain(o.domain)), o);
+      for (const o of r || []) reviewed.set(registrable(cleanDomain(o.domain)), o);
     } catch (e) { console.error('media map review', cat.id, zone, e.message); }
   }
   for (const c of newsOnly) {

@@ -181,3 +181,11 @@ test('a mapping run cut short by a restart carries on, at most twice', async () 
   assert.equal(await M.resumeMediaMap({ propose, review, fetchImpl: fakeFetch, pause: 0 }), null, 'a run that keeps failing is dropped');
   assert.equal(M.loadMediaMap().pending, undefined);
 });
+
+test('a failed proposal call is tried again', async () => {
+  let calls = 0;
+  const flaky = async (a) => { if (++calls === 1) throw new Error('Claude did not finish (max_tokens)'); return propose(a); };
+  const out = await M.mapSector(cat, 'us', { propose: flaky, review, fetchImpl: fakeFetch, pause: 0 });
+  assert.equal(calls, 2);
+  assert.ok(out.some((o) => o.domain === 'ledgerdaily.com' && o.claudeRank === 1));
+});
