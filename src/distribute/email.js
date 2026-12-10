@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import { campaignDir, writeText, audit, readJson, writeJson } from '../store.js';
 import { hash, isEmail } from '../util.js';
 import { inboundEnabled, replyAddressFor } from './inbound.js';
+import { B } from '../brand.js';
 
 const KEYS = { resend: 'RESEND_API_KEY', postmark: 'POSTMARK_TOKEN', sendgrid: 'SENDGRID_API_KEY' };
 // Which provider keys are set (names only, never values).
@@ -108,8 +109,8 @@ export async function sendTestEmail(campaign, to) {
   if (!isEmail(from)) return fail('Set a sender email first.');
   if (!isEmail(to)) return fail('Enter the address to send the test to.');
   const pitch = (campaign.assets?.pitches || [])[0];
-  const subject = `[Relay test] ${pitch?.subject || campaign.name}`;
-  const text = `This is a test from Relay. It was sent through ${provider} from ${from}, exactly as pitches will be.\nCheck that it arrived in your inbox (not spam), and that replying goes to ${isEmail(b.contact.email) ? b.contact.email : from}.\n\n— Sample pitch —\n\n${pitch?.body || '(no pitch yet)'}`;
+  const subject = B`[Relay test] ${pitch?.subject || campaign.name}`;
+  const text = B`This is a test from Relay. It was sent through ${provider} from ${from}, exactly as pitches will be.\nCheck that it arrived in your inbox (not spam), and that replying goes to ${isEmail(b.contact.email) ? b.contact.email : from}.\n\n— Sample pitch —\n\n${pitch?.body || '(no pitch yet)'}`;
   try {
     await deliver(provider, { from: `${b.sender.name || b.contact.name || b.org} <${from}>`, to, subject, text, replyTo: isEmail(b.contact.email) ? b.contact.email : undefined, listUnsubscribe: from });
   } catch (e) {

@@ -233,6 +233,17 @@ On shared journalists, users can **Hide** someone for themselves; only the admin
 from before accounts existed move to that account the first time they sign in. More admins can be listed in
 `RELAY_ADMIN_EMAILS`. Admins get an **Admin** tab, and their Journalists tab is the same as everyone else's.
 
+### Product name
+
+The name is one setting: **Admin → System → Product name** (or `RELAY_BRAND_NAME` in Render; the Admin setting
+wins). It changes every page, the browser tab and favicon initial, sign-in, test and journalist emails, the
+footer on new pitches, and the journalist pages and charter, with no redeploy. Pitches already written keep the
+name they were written with. People's own words are never changed (a client called "Relay Robotics" stays as it
+is), and neither are internal names such as settings keys and the research crawler's user agent.
+
+Outside the app, a rename also needs: the Google sign-in consent screen's app name (Google Cloud console), the
+web address (a custom domain in Render), and optionally the sign-in sender (`RELAY_AUTH_FROM`).
+
 ### Getting started (new users)
 
 New accounts are guided to a first campaign with as little reading as possible:

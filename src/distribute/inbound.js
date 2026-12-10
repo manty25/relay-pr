@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { readJson, writeJson, globalFile, saveCampaign, audit, currentUser, runAsUser } from '../store.js';
 import { isEmail } from '../util.js';
 import { deliver } from './email.js';
+import { B } from '../brand.js';
 
 export const replyDomain = () => String(process.env.RELAY_REPLY_DOMAIN || '').trim().toLowerCase().replace(/^@/, '');
 export const webhookSecret = () => String(process.env.RESEND_WEBHOOK_SECRET || '').trim();
@@ -135,7 +136,7 @@ async function logInbound(event, d, emailId, hit, { loadCampaign, logReply, clas
   if (forwardTo && isEmail(sender || '')) {
     try {
       await send('resend', {
-        from: `${t?.name || from} via Relay <${sender}>`, to: forwardTo, replyTo: isEmail(from) ? from : undefined,
+        from: B`${t?.name || from} via Relay <${sender}>`, to: forwardTo, replyTo: isEmail(from) ? from : undefined,
         subject: `[${KIND_LABEL[kind]}] ${subject || `Reply from ${t?.name || from}`}`,
         text: `${t?.name || from} (${t?.outlet || 'unknown outlet'}) replied to “${c.name}”.\nRelay logged it as: ${KIND_LABEL[kind]}${summary ? ` — ${summary}` : ''}.\nReply to this email to answer them directly.\n\n— Their message —\nFrom: ${from}\nSubject: ${subject}\n\n${full.slice(0, 20000)}`,
       });

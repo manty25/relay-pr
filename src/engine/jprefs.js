@@ -9,6 +9,7 @@ import { publicBase } from '../distribute/newsroom.js';
 import { loadJournalists, saveJournalists, forgetJournalist } from './directory.js';
 import { loadHistory, suppress, loadSuppression, isSuppressed } from './contacts.js';
 import { stem } from './research.js';
+import { B } from '../brand.js';
 
 const PREFS = () => globalFile('journalists/prefs.json');
 const LINKS = () => globalFile('journalists/links.json');
@@ -44,7 +45,7 @@ export const resolveLink = (id) => (/^[A-Za-z0-9]{8,16}$/.test(id) ? loadLinks()
 export function pitchFooter({ target, sender, uid, campaignId }) {
   const url = journalistLink({ email: target.email, uid, campaignId });
   if (!url) return '';
-  return `—\nSent by ${sender} via Relay. Relevant to you? Yes: ${url}/y · Not my beat: ${url}/n\nYour settings, and what Relay holds about you: ${url}`;
+  return B`—\nSent by ${sender} via Relay. Relevant to you? Yes: ${url}/y · Not my beat: ${url}/n\nYour settings, and what Relay holds about you: ${url}`;
 }
 
 // ---------------------------------------------------------------- preferences
@@ -150,7 +151,7 @@ export function ratingStats() {
 
 // ---------------------------------------------------------------- the journalist's page
 
-const how = (e) => (e.provider === 'apollo' ? 'From a business contact directory (Apollo.io)' : e.source ? `Published on ${(() => { try { return new URL(e.source).hostname.replace(/^www\./, ''); } catch { return e.source; } })()}` : 'From a contact list a Relay user uploaded');
+const how = (e) => (e.provider === 'apollo' ? 'From a business contact directory (Apollo.io)' : e.source ? `Published on ${(() => { try { return new URL(e.source).hostname.replace(/^www\./, ''); } catch { return e.source; } })()}` : BB`From a contact list a Relay user uploaded`);
 
 export function journalistView(email) {
   const e = norm(email);

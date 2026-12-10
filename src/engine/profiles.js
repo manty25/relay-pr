@@ -11,6 +11,7 @@ import { PoliteFetcher, siteMeta, parseFeed, articleLinks, registrable, stripTag
 import { googleNewsSearch, domainOf } from './discovery.js';
 import { llmAvailable, summarizeOutlet } from '../generate/claude.js';
 import { slug } from '../util.js';
+import { B } from '../brand.js';
 
 const TYPE = { national: 'National news outlet', trade: 'Trade / specialist publication', broadcast: 'Broadcaster', 'wire-service': 'News wire service', newsletter: 'Newsletter', local: 'Local news outlet' };
 const REGION = { us: 'US', uk: 'UK', eu: 'Europe', global: 'international', local: 'local' };
@@ -33,7 +34,7 @@ export function outletProfile(domain, name = '') {
   const seed = findOutlet(domain);
   return {
     domain, name: rec.siteName || rec.name || seed?.name || name || domain,
-    line: outletFacts(domain) || 'Not in Relay’s outlet catalogue — see the summary below',
+    line: outletFacts(domain) || B`Not in Relay’s outlet catalogue — see the summary below`,
     description: rec.description || '', headlines: rec.headlines || [],
     summary: rec.summary || '', audience: rec.audience || '', pitchTip: rec.pitchTip || '', summaryAt: rec.summaryAt || '', summaryModel: rec.summaryModel || '',
     tier: seed?.tier || null,

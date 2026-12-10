@@ -37,7 +37,7 @@ test('an inquiry is stored and emailed to the owner, with reply-to set to the vi
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to, 'owner@relay.example');
   assert.equal(sent[0].replyTo, 'mia@acme.example');
-  assert.match(sent[0].subject, /Using Relay for a team or agency — Mia Chen/);
+  assert.match(sent[0].subject, /For a team or agency — Mia Chen/);
   assert.match(sent[0].text, /five clients/);
 });
 

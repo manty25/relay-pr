@@ -32,6 +32,7 @@ import { saveCampaign, loadCampaign, writeText, campaignDir, audit, currentUser 
 import { id, nextWindow, apDate, wordCount } from '../util.js';
 import { SOCIAL_LIMITS } from '../knowledge/channels.js';
 import path from 'node:path';
+import { B } from '../brand.js';
 
 const SOCIAL_AUTO = Object.keys(SOCIAL_LIMITS);
 
@@ -587,7 +588,7 @@ export async function updateCampaign(c, patch = {}) {
 
 export function approveCampaign(c, by = 'operator') {
   const tj = tailorJobs.get(c.id);
-  if (tj?.status === 'running') throw new Error(`Relay is still tailoring pitches (${tj.done} of ${tj.of} reporters). Approve when it finishes.`);
+  if (tj?.status === 'running') throw new Error(B`Relay is still tailoring pitches (${tj.done} of ${tj.of} reporters). Approve when it finishes.`);
   if (c.mode === 'live' && c.qa.errors > 0) throw new Error(`Fix ${c.qa.errors} blocking quality issue(s) before approving a live campaign.`);
   c.approvedAt = new Date().toISOString();
   c.approvedBy = by;
@@ -654,7 +655,7 @@ export async function runJobs(c, { all = false, now = new Date(), simulateReplie
       if (isSuppressed(p.email, loadSuppression())) { skip('reporter opted out'); continue; }
       const jpNow = prefsFor(p.email);
       const why = jpNow && blockedBy(jpNow, { email: p.email, campaignId: c.id, specificBeats: c.analysis.specificBeats || [], terms: [...(c.discovery?.query?.terms || []), c.brief.news] });
-      if (why) { skip(`the reporter’s Relay settings (${{ paused: 'paused', notBeat: 'not their beat', avoid: 'a topic they don’t want', cap: 'monthly limit reached', left: 'no longer at this outlet' }[why] || why})`); continue; }
+      if (why) { skip(B`the reporter’s Relay settings (${{ paused: 'paused', notBeat: 'not their beat', avoid: 'a topic they don’t want', cap: 'monthly limit reached', left: 'no longer at this outlet' }[why] || why})`); continue; }
       if (p.stage === 'launch' && c.events.some((e) => e.type === 'reply' && e.kind === 'interested' && e.stage === 'exclusive_offer' && e.targetId === p.targetId)) { skip('outlet has the exclusive'); continue; }
       if (budget <= 0) break; // OP-3 throttle; remaining jobs wait for the next tick
       const rec = await sendEmail(c, { to: p.email, subject: p.subject, text: p.body, key: job.id, targetId: p.targetId });

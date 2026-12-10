@@ -47,5 +47,7 @@ services:
         sync: false
       - key: RELAY_INQUIRY_TO       # where About-page inquiries are emailed (else the administrator)
         sync: false
+      - key: RELAY_BRAND_NAME       # optional: the product name (Admin → System can also set it)
+        sync: false
       - key: RELAY_ALLOWED_EMAILS   # optional: limit sign-ups, e.g. "@yourcompany.com, someone@else.com"
         sync: false

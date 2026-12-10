@@ -1575,12 +1575,21 @@ async function adminInquiriesView() {
 }
 
 async function adminSystemView() {
-  const sys = await api('admin/system');
+  const [sys, br] = await Promise.all([api('admin/system'), api('admin/brand')]);
+  // The product name: one setting for every page, email and pitch footer.
+  const nameIn = h('input', { type: 'text', value: br.name, maxlength: 32, 'aria-label': 'Product name', style: 'max-width:280px' });
+  const saveName = (btn, value) => busy(btn, 'Saving…', () => api('admin/brand', { method: 'POST', body: { name: value } })).then((r) => { toast(`Renamed to ${r.name}. Reloading…`); setTimeout(() => location.reload(), 700); });
+  const brandBox = h('section', { class: 'sec' }, h('h4', {}, 'Product name', h('span', {}, br.source === 'admin' ? 'set here' : br.source === 'env' ? 'from RELAY_BRAND_NAME' : 'default')),
+    h('p', { class: 'small muted', style: 'margin:12px 0 10px' }, 'Shown on every page, in sign-in and test emails, on journalists’ pages and in the footer of new pitches. Pitches already written keep the old name. Letters, numbers, spaces, dots and hyphens.'),
+    h('form', { class: 'row', style: 'gap:8px;flex-wrap:wrap', onsubmit: (e) => { e.preventDefault(); if (nameIn.value.trim() !== br.name) saveName(e.submitter || e.target.querySelector('button'), nameIn.value); } },
+      nameIn, h('button', { class: 'btn pri sm', type: 'submit' }, 'Save'),
+      br.source === 'admin' ? h('button', { class: 'link', type: 'button', onclick: (e) => saveName(e.currentTarget, '') }, `Reset to ${br.env || br.default}`) : null));
   const emailOut = h('div', { class: 'small' });
   const check = (btn) => busy(btn, 'Checking…', () => api('email/check')).then((r) => emailOut.replaceChildren(
     r.ok ? h('span', { class: 'i-ok' }, `✓ Connected. ${r.note || ''}`) : h('span', { class: 'i-err' }, `✕ ${r.error}`),
     r.domains?.length ? h('div', { class: 'muted' }, `Domains: ${r.domains.map((d) => `${d.name} (${d.status.replace(/_/g, ' ')})`).join(', ')}`) : ''));
   return h('div', { class: 'stack', style: 'gap:18px' },
+    brandBox,
     h('p', { class: 'muted', style: 'margin:0' }, 'Change any of these in Render → your service → Environment. Saving redeploys the app.'),
     h('ul', { class: 'syslist' }, ...sys.items.map((i) => {
       const [label, kind, icon] = STATE_LABEL[i.state] || STATE_LABEL.info;

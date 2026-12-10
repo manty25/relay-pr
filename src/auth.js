@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { dataDir, readJson, writeJson, ensureDir, userRoot } from './store.js';
+import { B } from './brand.js';
 
 const DAY = 86400000;
 const SESSION_DAYS = 30;
@@ -167,8 +168,8 @@ export async function startEmailLogin(req, { email, next = '/' }) {
   const link = `${publicUrl(req)}/auth/email/link?t=${encodeURIComponent(token)}`;
   await mailer({
     to: email,
-    subject: `Your Relay sign-in code: ${code}`,
-    text: `Sign in to Relay\n\nYour code: ${code}\n\nOr open this link on this device:\n${link}\n\nThe code and link work once and expire in ${LINK_MINUTES} minutes. If you didn’t ask to sign in, ignore this email.`,
+    subject: B`Your Relay sign-in code: ${code}`,
+    text: B`Sign in to Relay\n\nYour code: ${code}\n\nOr open this link on this device:\n${link}\n\nThe code and link work once and expire in ${LINK_MINUTES} minutes. If you didn’t ask to sign in, ignore this email.`,
   });
   return { sent: true };
 }

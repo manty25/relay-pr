@@ -1,11 +1,12 @@
 // Inquiries from the public About page. Stored for the Admin tab (and emailed to the owner by the server).
 import crypto from 'node:crypto';
 import { readJson, writeJson, globalFile } from '../store.js';
+import { B } from '../brand.js';
 
 const FILE = () => globalFile('inquiries.json');
 const MAX = 2000;
 export const TOPICS = {
-  start: 'Getting started', pricing: 'Plans and pricing', team: 'Using Relay for a team or agency',
+  start: 'Getting started', pricing: 'Plans and pricing', team: 'For a team or agency',
   partner: 'Partnership', press: 'Press', journalist: 'I’m a journalist', other: 'Something else',
 };
 const clean = (v, n) => String(v ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, n);
@@ -36,4 +37,4 @@ export function setInquiryStatus(id, status) {
   return q;
 }
 
-export const inquiryText = (q) => `${q.name}${q.company ? ` (${q.company})` : ''} <${q.email}>\nTopic: ${TOPICS[q.topic]}\n\n${q.message}\n\nReply to this email to answer them. All inquiries: Admin → Inquiries in Relay.`;
+export const inquiryText = (q) => `${q.name}${q.company ? ` (${q.company})` : ''} <${q.email}>\nTopic: ${TOPICS[q.topic]}\n\n${q.message}\n\n` + B`Reply to this email to answer them. All inquiries: Admin → Inquiries in Relay.`;

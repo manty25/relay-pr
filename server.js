@@ -32,6 +32,7 @@ import { apolloEnabled, apolloCap } from './src/engine/apollo.js';
 import { listPeople, allTags, peopleStats, tagPeople, removePerson, personById, personKeyOf, fitFor, colleaguesOf, editContact } from './src/engine/people.js';
 import { findReportersAt, startInboxUpgrade, inboxJobStatus } from './src/engine/staff.js';
 import { greeting as greetingFor } from './src/engine/inbox.js';
+import { brandName, brandText, brandSource, setBrandName, DEFAULT_BRAND, B } from './src/brand.js';
 import { onboardingState, updateOnboarding } from './src/engine/onboarding.js';
 import { addInquiry, listInquiries, setInquiryStatus, inquiryText, TOPICS as INQUIRY_TOPICS } from './src/engine/inquiries.js';
 import { rolesAllowed, previewBrief, websiteSuggestions } from './src/engine/campaign.js';
@@ -70,7 +71,10 @@ function serveFile(res, root, rel) {
   let target = file;
   if (fs.existsSync(target) && fs.statSync(target).isDirectory()) target = path.join(target, 'index.html');
   if (!fs.existsSync(target)) return send(res, 404, { error: 'Not found' });
-  res.writeHead(200, { 'content-type': TYPES[path.extname(target)] || 'application/octet-stream', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' });
+  const ext = path.extname(target);
+  res.writeHead(200, { 'content-type': TYPES[ext] || 'application/octet-stream', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' });
+  // Pages and scripts carry the product name (Admin → System); everything else streams as is.
+  if ((ext === '.html' || ext === '.js') && brandName() !== DEFAULT_BRAND) return res.end(brandText(fs.readFileSync(target, 'utf8'), target));
   fs.createReadStream(target).pipe(res);
 }
 
@@ -111,7 +115,7 @@ async function aboutRoutes(req, res, parts) {
   try { q = addInquiry(body, { ip }); } catch (e) { return send(res, e.status || 400, { error: e.message }), true; }
   inquiryTimes.set(ip, [...recent, Date.now()]);
   const to = auth.inquiryInbox();
-  if (to && auth.emailConfigured()) auth.sendMail({ to, subject: `Relay inquiry: ${INQUIRY_TOPICS[q.topic]} — ${q.name}`, text: inquiryText(q), replyTo: q.email }).catch((e) => console.error('inquiry email', e.message));
+  if (to && auth.emailConfigured()) auth.sendMail({ to, subject: `${brandName()} inquiry: ${INQUIRY_TOPICS[q.topic]} — ${q.name}`, text: inquiryText(q), replyTo: q.email }).catch((e) => console.error('inquiry email', e.message));
   return send(res, 200, { sent: true }), true;
 }
 
@@ -134,7 +138,7 @@ async function journalistRoutes(req, res, url, parts) {
       // Same answer either way, so the form doesn't reveal who is in the database.
       if (jp.knownEmail(email)) {
         const link = jp.journalistLink({ email });
-        await auth.sendMail({ to: email, subject: 'Your Relay journalist page', text: `Here’s the link to your page on Relay:\n${link}\n\nThere you can see what Relay holds about you, set what you want to be pitched (or not), pause pitches, or delete your data. Your settings apply to everyone who uses Relay.\n\nIf you didn’t ask for this, ignore this email.` }).catch((e) => console.error('claim email', e.message));
+        await auth.sendMail({ to: email, subject: `Your ${brandName()} journalist page`, text: B`Here’s the link to your page on Relay:\n${link}\n\nThere you can see what Relay holds about you, set what you want to be pitched (or not), pause pitches, or delete your data. Your settings apply to everyone who uses Relay.\n\nIf you didn’t ask for this, ignore this email.` }).catch((e) => console.error('claim email', e.message));
       }
       return send(res, 200, { sent: true }), true;
     }
@@ -230,7 +234,7 @@ const getCampaign = (cid) => { const c = loadCampaign(cid); if (!c) throw new Ht
 
 function status() {
   return {
-    app: 'Relay', version: '1.0.0',
+    app: brandName(), version: '1.0.0',
     writer: llmAvailable() ? { name: 'claude', model: MODEL } : { name: 'offline', model: null },
     email: emailProvider(), testInbox: Boolean(process.env.RELAY_TEST_INBOX), replies: inboundStatus(), voice: ttsStatus(), social: socialAdapters(),
     discovery: process.env.RELAY_OFFLINE === '1' ? 'offline' : 'gdelt + google news',
@@ -309,7 +313,14 @@ async function api(req, res, parts, url) {
     if (b === 'research') return send(res, 200, researchOverview());
     if (b === 'system') return send(res, 200, systemOverview());
     if (b === 'database.csv') return send(res, 200, directoryCsv(searchDirectory({ limit: Infinity }).rows), TYPES['.csv']);
+    if (b === 'brand') return send(res, 200, { name: brandName(), source: brandSource(), default: DEFAULT_BRAND, env: process.env.RELAY_BRAND_NAME || '' });
     if (b === 'inquiries') return send(res, 200, { rows: listInquiries(), topics: INQUIRY_TOPICS, inbox: auth.inquiryInbox(), emailOn: auth.emailConfigured() });
+  }
+  // The product name everywhere: pages, emails, the footer on pitches. Empty goes back to RELAY_BRAND_NAME or the default.
+  if (a === 'admin' && m === 'POST' && b === 'brand') {
+    const body = await readBody(req);
+    const name = setBrandName(body.name);
+    return send(res, 200, { name, source: brandSource() });
   }
   if (a === 'admin' && m === 'POST' && b === 'inquiries') {
     const body = await readBody(req);
@@ -573,7 +584,7 @@ function setupSignInEmail(local = false) {
       const c = await checkEmailConnection().catch(() => ({}));
       const d = (c.domains || []).find((x) => x.status === 'verified');
       if (!d) throw Object.assign(new Error('Email sign-in needs a verified sending domain (or RELAY_AUTH_FROM).'), { status: 503 });
-      from = `Relay <sign-in@${d.name}>`;
+      from = `${brandName()} <sign-in@${d.name}>`;
     }
     await deliver(provider, { from, to, subject, text, replyTo });
   });
@@ -622,7 +633,7 @@ export function start({ port = PORT, host = HOST } = {}) {
   setupSignInEmail(LOOPBACK.has(host));
   const server = createServer().listen(port, host, () => {
     const st = status();
-    console.log(`Relay running at http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
+    console.log(B`Relay running at http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
     console.log(`Writer: ${st.writer.name}${st.writer.model ? ` (${st.writer.model})` : ''} · Email: ${st.email} · Discovery: ${st.discovery}`);
     console.log(`Data: ${dataDir()}`);
   });
