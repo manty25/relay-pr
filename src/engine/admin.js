@@ -3,7 +3,7 @@
 import { databaseStatus } from './dbstatus.js';
 import { loadJournalists } from './directory.js';
 import { loadState, harvestEnabled } from './harvest.js';
-import { listCampaigns, loadCampaign, runAsUser, listUserIds } from '../store.js';
+import { listCampaigns, loadCampaign, runAsUser, listUserIds, userFile, readJson } from '../store.js';
 import { llmAvailable, MODEL } from '../generate/claude.js';
 import { emailProvider } from '../distribute/email.js';
 import { inboundStatus } from '../distribute/inbound.js';
@@ -20,9 +20,15 @@ const since = (iso, days) => Boolean(iso) && Date.now() - new Date(iso).getTime(
 // Campaign activity for one account (or the single-user space).
 function activity(uid) {
   return runAsUser(uid, () => {
-    const out = { campaigns: 0, live: 0, pitches30d: 0, replies30d: 0, lastCampaignAt: '' };
+    const out = { campaigns: 0, live: 0, pitches30d: 0, replies30d: 0, lastCampaignAt: '', firstOwnAt: '', example: false, testEmail: false, launched: false, mediaSeen: false, legacy: false };
+    const ob = readJson(userFile('onboarding.json'), null);
+    out.mediaSeen = Boolean(ob?.events?.media); out.legacy = Boolean(ob?.legacy);
     for (const s of listCampaigns()) {
       out.campaigns++;
+      if (s.example) out.example = true;
+      else if (!out.firstOwnAt || s.createdAt < out.firstOwnAt) out.firstOwnAt = s.createdAt;
+      if (s.testEmailOk) out.testEmail = true;
+      if (s.launchedAt) out.launched = true;
       if (s.mode === 'live' && ['live', 'monitoring'].includes(s.status)) out.live++;
       if (s.createdAt > out.lastCampaignAt) out.lastCampaignAt = s.createdAt;
       if (s.mode !== 'live') continue;
@@ -43,7 +49,28 @@ export function usersOverview() {
     createdAt: u.createdAt, lastLoginAt: u.lastLoginAt || u.createdAt, admin: auth.isAdmin(u), ...activity(u.id),
   })).sort((a, b) => String(b.lastLoginAt).localeCompare(String(a.lastLoginAt)));
   const legacy = auth.authRequired() ? null : activity(null);
-  return { accounts: auth.authRequired(), rows, legacy, total: rows.length, active7d: rows.filter((r) => since(r.lastLoginAt, 7)).length };
+  for (const r of rows) r.hoursToFirst = r.firstOwnAt ? Math.max(0, (new Date(r.firstOwnAt) - new Date(r.createdAt)) / 3600000) : null;
+  return { accounts: auth.authRequired(), rows, legacy, total: rows.length, active7d: rows.filter((r) => since(r.lastLoginAt, 7)).length, funnel: funnel(rows) };
+}
+
+// Getting started, for accounts that signed up since onboarding existed: how far people get, and how fast.
+function funnel(rows) {
+  const fresh = rows.filter((r) => !r.legacy);
+  const n = (f) => fresh.filter(f).length;
+  const times = fresh.map((r) => r.hoursToFirst).filter((x) => x != null).sort((a, b) => a - b);
+  const median = times.length ? times[Math.floor((times.length - 1) / 2)] : null;
+  return {
+    accounts: fresh.length,
+    steps: [
+      { id: 'signup', label: 'Signed up', count: fresh.length },
+      { id: 'example', label: 'Opened the example', count: n((r) => r.example) },
+      { id: 'campaign', label: 'Built their own campaign', count: n((r) => r.firstOwnAt) },
+      { id: 'media', label: 'Reviewed the media list', count: n((r) => r.mediaSeen) },
+      { id: 'test', label: 'Sent a test email', count: n((r) => r.testEmail) },
+      { id: 'launch', label: 'Launched', count: n((r) => r.launched) },
+    ],
+    medianHoursToFirst: median, sameDay: times.filter((x) => x < 24).length,
+  };
 }
 
 // New journalists per day for the last 30 days (UTC), oldest first.

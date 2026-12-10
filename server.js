@@ -32,6 +32,7 @@ import { apolloEnabled, apolloCap } from './src/engine/apollo.js';
 import { listPeople, allTags, peopleStats, tagPeople, removePerson, personById, personKeyOf, fitFor, colleaguesOf, editContact } from './src/engine/people.js';
 import { findReportersAt, startInboxUpgrade, inboxJobStatus } from './src/engine/staff.js';
 import { greeting as greetingFor } from './src/engine/inbox.js';
+import { onboardingState, updateOnboarding } from './src/engine/onboarding.js';
 import { addInquiry, listInquiries, setInquiryStatus, inquiryText, TOPICS as INQUIRY_TOPICS } from './src/engine/inquiries.js';
 import { rolesAllowed, previewBrief, websiteSuggestions } from './src/engine/campaign.js';
 import { ensureOutletProfile, ensureRecentArticles, articlesFor, outletProfile, startArticleBackfill, backfillStatus, needsArticles } from './src/engine/profiles.js';
@@ -242,7 +243,10 @@ function status() {
 async function api(req, res, parts, url) {
   const m = req.method;
   const [, , a, b, c2, ...rest] = parts; // '', 'api', a, b, c2
-  if (a === 'me' && m === 'GET') return send(res, 200, { user: auth.publicUser(req.user), accounts: auth.authRequired(), admin: !auth.authRequired() || auth.isAdmin(req.user) || req.operator });
+  if (a === 'me' && m === 'GET') return send(res, 200, { user: auth.publicUser(req.user), accounts: auth.authRequired(), admin: !auth.authRequired() || auth.isAdmin(req.user) || req.operator, onboarding: onboardingState() });
+  // Getting started: the checklist and which page tips you've seen.
+  if (a === 'onboarding' && m === 'GET') return send(res, 200, onboardingState());
+  if (a === 'onboarding' && m === 'POST') { const body = await readBody(req); return send(res, 200, updateOnboarding({ tip: body.tip, event: body.event, reset: body.reset, checklist: body.checklist })); }
   if (a === 'status' && m === 'GET') { const st = status(); if (auth.authRequired() && !req.operator && !auth.isAdmin(req.user)) { delete st.apollo; delete st.directory; delete st.suppression; } return send(res, 200, st); }
   if (a === 'knowledge' && m === 'GET') return send(res, 200, { topics: TOPICS.map((t) => ({ id: t.id, label: t.label, wire: t.wire })), channels: CHANNELS, sample: SAMPLE_BRIEF });
   if (a === 'email' && b === 'check' && m === 'GET') return send(res, 200, await checkEmailConnection());
@@ -436,7 +440,9 @@ async function api(req, res, parts, url) {
     if (!b && m === 'POST') {
       const body = await readBody(req);
       try {
-        const c = await createCampaign(body.brief || body, { discover: body.discover, useClaude: body.useClaude });
+        // An example (the sample story, from the welcome on a first visit) skips reporter research.
+        const c = await createCampaign(body.example ? SAMPLE_BRIEF : body.brief || body, { discover: body.discover, useClaude: body.useClaude, example: Boolean(body.example) });
+        if (body.example) body.research = false;
         exportCampaignFiles(c);
         // Background: research the reporters, then read each one's recent work and tailor their pitch.
         const tailorAfter = () => (tailorEnabled() ? runTailoring(c.id) : null);

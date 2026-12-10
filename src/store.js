@@ -79,6 +79,7 @@ export function listCampaigns() {
     .map((c) => ({
       id: c.id, name: c.name, org: c.brief?.org, status: c.status, mode: c.mode, topic: c.analysis?.topic?.label,
       createdAt: c.createdAt, updatedAt: c.updatedAt, test: c.mode === 'test',
+      launchedAt: c.launchedAt || '', testEmailOk: Boolean(c.compliance?.testEmail?.ok), example: Boolean(c.example),
     }))
     .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
 }

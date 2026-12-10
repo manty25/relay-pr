@@ -582,3 +582,58 @@ label.f .opt { text-transform: none; letter-spacing: 0; font-weight: 400; }
 .inqmsg { white-space: pre-wrap; margin: 12px 0; color: var(--ink2); max-width: 75ch; }
 .about .i-err { color: var(--err); }
 .loginabout { margin-top: 36px; padding-top: 18px; border-top: 1px solid var(--rule); }
+
+/* Getting started: first-visit tips, the welcome, the checklist */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.tipcard { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px 14px; align-items: start; margin: 16px 0 20px; padding: 14px 16px; background: var(--card); border: 1px solid var(--rule2); border-left: 3px solid var(--acc); border-radius: 8px; }
+.tipcard strong { display: block; font-size: 15px; }
+.tipcard p { margin: 3px 0 0; color: var(--ink2); font-size: 14px; max-width: 75ch; }
+.tipmark { display: grid; place-items: center; width: 22px; height: 22px; margin-top: 1px; border-radius: 50%; background: var(--acc-soft); color: var(--acc-ink); font: italic 600 13px var(--serif); }
+.welcome { display: flex; justify-content: space-between; align-items: center; gap: 18px; margin: 0 0 26px; padding: 16px 18px; background: var(--card); border: 1px solid var(--rule2); border-radius: 10px; }
+.welcome p { margin: 4px 0 0; color: var(--ink2); max-width: 64ch; }
+.welcome .btn { flex: none; }
+.examplenote { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin: 14px 0 0; }
+.examplenote .btn { flex: none; }
+.starterwrap { position: fixed; right: 20px; bottom: 20px; z-index: 45; display: grid; justify-items: end; gap: 10px; }
+body:has(.has-mbar) .starterwrap { bottom: 86px; }
+.startercard .spread { align-items: flex-start; }
+.starterpill { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 12px; border-radius: 999px; border: 1px solid var(--rule2); background: var(--card); color: var(--ink); font: 500 14px var(--sans); cursor: pointer; white-space: nowrap; box-shadow: 0 12px 30px -14px rgba(0, 0, 0, .4); }
+.starterpill:hover { border-color: var(--ink); }
+.starterpill .ring { --p: 0; width: 18px; height: 18px; border-radius: 50%; background: conic-gradient(var(--acc) calc(var(--p) * 1%), var(--rule) 0); -webkit-mask: radial-gradient(circle, transparent 5px, #000 5.5px); mask: radial-gradient(circle, transparent 5px, #000 5.5px); }
+.starterpop { width: min(340px, calc(100vw - 32px)); background: var(--card); border: 1px solid var(--rule2); border-radius: 10px; box-shadow: 0 20px 40px -20px rgba(0, 0, 0, .35); padding: 14px 16px; display: grid; gap: 10px; color: var(--ink); font-size: 14px; }
+.starterpop .link { justify-self: start; }
+.starter-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.starter-steps li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; align-items: start; }
+.starter-steps .tick { width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--rule2); display: grid; place-items: center; font-size: 12px; line-height: 1; margin-top: 1px; }
+.starter-steps li.done .tick { background: var(--ok); border-color: var(--ok); color: var(--card); }
+.starter-steps li.done > div { color: var(--mut); text-decoration: line-through; text-decoration-color: var(--rule2); }
+.starter-steps a { color: var(--ink); font-weight: 500; }
+.startercard { margin: 14px 0 26px; padding: 18px 20px; background: var(--card); border: 1px solid var(--rule2); border-radius: 10px; }
+.startercard h2 { font-family: var(--serif); font-weight: 400; font-size: 26px; margin: 6px 0 12px; }
+.startercard .meter { margin-bottom: 16px; }
+.startercard .meter > span { background: var(--acc); }
+.startercard .starter-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 860px) { .startercard .starter-steps { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 560px) {
+  .startercard .starter-steps { grid-template-columns: 1fr; }
+  .welcome, .examplenote { flex-direction: column; align-items: flex-start; }
+  .tipcard { grid-template-columns: auto minmax(0, 1fr); }
+  .tipcard .btn { grid-column: 2; justify-self: start; }
+  .starterwrap { right: 16px; bottom: 16px; }
+}
+/* Admin: getting-started funnel */
+.funnelfacts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; margin: 14px 0 6px; }
+.funnelbars { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; }
+.funnelbars li { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr) 90px; gap: 12px; align-items: center; font-size: 14px; }
+.funnelbars .bar { height: 14px; background: var(--sunk); border-radius: 3px; overflow: hidden; }
+.funnelbars .bar > span { display: block; height: 100%; background: var(--acc); border-radius: 3px; }
+.funnelbars .v { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink2); }
+@media (max-width: 560px) { .funnelbars li { grid-template-columns: minmax(0, 1fr) 80px; } .funnelbars .bar { grid-column: 1 / -1; grid-row: 2; } .funnelfacts { grid-template-columns: 1fr; } }
+/* Header: keep the right-hand controls on one line as the nav grows */
+.kbtn { white-space: nowrap; }
+.nav { column-gap: 24px; }
+@media (max-width: 1360px) { .planchip { display: none; } }
+@media (max-width: 1200px) { .navr .kbtn span.l { display: none; } .links { gap: 20px; } }
+@media (max-width: 960px) and (min-width: 761px) { .navr .mode { display: none; } }
+/* The full checklist is on the Campaigns page: no need for the corner launcher there */
+body:has(.startercard) .starterwrap { display: none; }

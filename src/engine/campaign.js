@@ -60,8 +60,9 @@ export async function createCampaign(input, opts = {}) {
 
   const c = {
     id: id('cmp_'),
-    name: opts.name || `${brief.org.startsWith('[TK') ? 'Campaign' : brief.org} — ${cls.topic.label}`,
+    name: opts.name || `${opts.example ? 'Example: ' : ''}${brief.org.startsWith('[TK') ? 'Campaign' : brief.org} — ${cls.topic.label}`,
     createdAt: now.toISOString(),
+    ...(opts.example ? { example: true } : {}),
     mode: opts.mode === 'live' ? 'live' : 'test',
     status: 'draft',
     brief,

@@ -57,6 +57,73 @@ const fmt = {
   ago: (iso) => { const d = (Date.now() - new Date(iso)) / 60000; return d < 60 ? `${Math.max(1, Math.round(d))} min ago` : d < 1440 ? `${Math.round(d / 60)} h ago` : `${Math.round(d / 1440)} d ago`; },
 };
 const badge = (text, kind = '') => h('span', { class: `badge ${kind}` }, text);
+
+// ---- getting started: one tip per page on the first visit, and a short checklist ----
+const TIP_TEXT = {
+  new: ['Start with your news', 'Write one sentence about what you’re announcing, or talk it through. Relay picks the reporters and writes everything, and nothing is sent until you approve.'],
+  campaigns: ['All your campaigns', 'Open one to pick up where you left off. Each campaign moves from Ready, to Approved, to Live.'],
+  'c-overview': ['The plan for your story', 'How newsworthy it is, which channels Relay chose and when it goes out. Next, look at who gets your pitch in the Media list.'],
+  'c-assets': ['Everything Relay wrote', 'The release, the newsroom page and a pitch for each reporter. Edit any word: nothing is sent yet.'],
+  'c-media': ['Who gets your pitch', 'Every reporter here recently covered your topic. Open a name to see their latest articles and why they fit; untick anyone you’d rather leave out.'],
+  'c-launch': ['Ready when you are', 'Check the sender details, send yourself a test email, then launch. In test mode pitches go to the outbox, never to reporters.'],
+  'c-results': ['What happened', 'Replies, reporters’ ratings and coverage show up here. Log a reply by hand if it reached another inbox.'],
+  journalists: ['Your media database', 'Everyone you can pitch: your own list and reporters Relay researched. Tag people, then add a whole tag to a campaign.'],
+  opportunities: ['Stories you could join', 'Relay watches the news for stories where your expert view fits, and drafts a short comment for the reporter.'],
+};
+const ob = () => state.me?.onboarding || null;
+function seeTip(id) { const o = ob(); if (o && !o.tipsSeen.includes(id)) o.tipsSeen.push(id); api('onboarding', { method: 'POST', body: { tip: id } }).catch(() => {}); }
+function tip(id) {
+  const o = ob();
+  if (!o || o.tipsSeen.includes(id) || !TIP_TEXT[id]) return null;
+  const [title, text] = TIP_TEXT[id];
+  const el = h('aside', { class: 'tipcard', 'aria-label': `Tip: ${title}` },
+    h('span', { class: 'tipmark', 'aria-hidden': 'true' }, 'i'),
+    h('div', {}, h('strong', {}, title), h('p', {}, text)),
+    h('button', { class: 'btn ghost sm', type: 'button', onclick: () => { el.remove(); seeTip(id); } }, 'Got it'));
+  return el;
+}
+// First visits that count toward the checklist (opening the media list, reading the pitches).
+function onboardEvent(event) {
+  const step = ob()?.checklist?.steps.find((x) => x.id === event);
+  if (step && !step.done) api('onboarding', { method: 'POST', body: { event } }).then((r) => { state.me.onboarding = r; drawStarter(); }).catch(() => {});
+}
+async function refreshOnboarding() {
+  if (!ob()?.checklist) return drawStarter();
+  state.me.onboarding = await api('onboarding').catch(() => state.me.onboarding);
+  drawStarter();
+}
+// The checklist: a pill in the header that opens it, and a card on the Campaigns page.
+function checklistBody(cl, { compact = false } = {}) {
+  return h('ol', { class: `starter-steps${compact ? ' compact' : ''}` }, ...cl.steps.map((st) => h('li', { class: st.done ? 'done' : '' },
+    h('span', { class: 'tick', 'aria-hidden': 'true' }, st.done ? '✓' : ''),
+    h('div', {}, st.done ? h('span', {}, st.label) : h('a', { href: st.href, onclick: () => closeStarter() }, st.label), st.done ? h('span', { class: 'sr-only' }, ' (done)') : h('div', { class: 'small muted' }, st.hint)))));
+}
+const hideChecklist = async () => { state.me.onboarding = await api('onboarding', { method: 'POST', body: { checklist: 'hide' } }); drawStarter(); toast('Hidden. Bring it back from your account menu.'); if (state.view === 'campaigns') route(); };
+let starterPop = null;
+const closeStarter = () => { if (starterPop) starterPop.hidden = true; };
+function drawStarter() {
+  document.querySelector('.starterwrap')?.remove();
+  const cl = ob()?.checklist;
+  if (!cl) return;
+  starterPop = h('div', { class: 'starterpop', hidden: true, role: 'dialog', 'aria-label': 'Getting started', onclick: (e) => e.stopPropagation() },
+    h('div', { class: 'spread' }, h('strong', {}, 'Getting started'), h('span', { class: 'small muted' }, `${cl.done} of ${cl.total}`)),
+    checklistBody(cl, { compact: true }),
+    h('button', { class: 'link', type: 'button', onclick: hideChecklist }, 'Hide the checklist'));
+  const btn = h('button', { class: 'starterpill', type: 'button', 'aria-haspopup': 'dialog', 'aria-label': `Getting started: ${cl.done} of ${cl.total} done`, onclick: (e) => { e.stopPropagation(); starterPop.hidden = !starterPop.hidden; } },
+    h('span', { class: 'ring', style: `--p:${Math.round((cl.done / cl.total) * 100)}`, 'aria-hidden': 'true' }), 'Getting started', h('span', { class: 'muted' }, ` ${cl.done}/${cl.total}`));
+  document.body.append(h('div', { class: 'starterwrap' }, starterPop, btn));
+}
+document.addEventListener('click', closeStarter);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeStarter(); });
+function starterCard() {
+  const cl = ob()?.checklist;
+  if (!cl) return null;
+  return h('section', { class: 'startercard' },
+    h('div', { class: 'spread' }, h('div', {}, h('div', { class: 'eyebrow' }, `Getting started · ${cl.done} of ${cl.total} done`), h('h2', {}, 'Your first campaign, step by step')),
+      h('button', { class: 'link', type: 'button', onclick: hideChecklist }, 'Hide')),
+    h('div', { class: 'meter' }, h('span', { style: `width:${Math.max(4, Math.round((cl.done / cl.total) * 100))}%` })),
+    checklistBody(cl));
+}
 const STATUS = { draft: ['Draft', ''], ready: ['Awaiting approval', 'acc'], approved: ['Approved', 'acc'], live: ['Sending', 'warn'], monitoring: ['Monitoring', 'ok'], complete: ['Complete', 'ok'] };
 
 // ------------------------------------------------------------------ app state & chrome
@@ -276,9 +343,28 @@ async function viewNew() {
   state.primary = () => submit(false);
   state.secondary = () => submit(true);
   state.save = null;
+  // First visit: a welcome instead of the usual tip, and a one-click example to see the whole flow.
+  async function buildExample(btn) {
+    const items = [...steps.children];
+    let i = 0;
+    const tick = setInterval(() => { items.forEach((li, k) => { li.classList.toggle('done', k < i); li.classList.toggle('on', k === i); }); i = Math.min(i + 1, items.length - 1); }, 450);
+    try {
+      const c = await busy(btn, 'Building the example…', () => api('campaigns', { method: 'POST', body: { example: true } }));
+      location.hash = `#/c/${c.id}/overview`;
+    } finally { clearInterval(tick); }
+  }
+  const isNew = Boolean(ob()?.isNew);
+  if (isNew && ob() && !ob().tipsSeen.includes('new')) seeTip('new');
+  const hasExample = list.some((c) => c.example);
+  const welcome = isNew ? h('section', { class: 'welcome', 'aria-label': 'Welcome' },
+    h('div', {}, h('div', { class: 'eyebrow' }, 'Welcome to Relay'),
+      h('p', {}, 'Start with your news: one sentence is enough, or talk it through. Relay finds the reporters who cover it and writes a pitch for each. Nothing is sent until you approve.')),
+    hasExample ? h('a', { class: 'btn ghost sm', href: `#/c/${list.find((c) => c.example).id}/overview` }, 'Open the example')
+      : h('button', { class: 'btn ghost sm', type: 'button', onclick: (e) => buildExample(e.currentTarget) }, 'See an example first')) : tip('new');
 
   render(h('div', { class: 'compose' },
     h('section', {},
+      welcome,
       h('div', { class: 'eyebrow' }, `New campaign · ${today}`),
       h('h1', { class: 'hero' }, 'What’s the ', h('em', {}, 'story'), '?'),
       h('div', { class: 'newsbox' }, h('div', { class: 'bar eyebrow' }, h('span', {}, 'The news, in a sentence'), h('span', {}, kbd('⌘↵'), ' to build')), news),
@@ -313,7 +399,10 @@ async function viewCampaign(id, tab = 'overview') {
       h('div', {}, h('div', { class: 'eyebrow' }, `${c.analysis.sector ? `${c.analysis.sector[0].toUpperCase()}${c.analysis.sector.slice(1)} · ` : ''}${c.analysis.topic.label} · ${c.brief.org}`), h('h1', {}, c.name)),
       h('div', { class: 'badges' }, badge(label, kind), badge(`${c.qa.passed} of ${c.qa.total} checks`, c.qa.errors ? 'err' : 'ok'), c.mode === 'live' ? badge('Live', 'err') : badge('Test mode'), badge(c.writer?.name === 'claude' ? 'Written by Claude' : 'Offline writer'))),
     h('nav', { class: 'tabs', 'aria-label': 'Campaign sections' }, ...TABS.map(([k, l], i) => h('a', { href: `#/c/${c.id}/${k}`, 'aria-current': k === tab ? 'page' : null }, l, kbd(String(i + 1))))),
+    c.example ? h('div', { class: 'banner examplenote' }, h('span', {}, h('strong', {}, 'This is an example'), ' with a made-up company, so you can see what Relay builds. Nothing here is sent to reporters.'), h('a', { class: 'btn acc sm', href: '#/' }, 'Build one for your own news')) : null,
+    tip(`c-${TABS.some(([k]) => k === tab) ? tab : 'overview'}`),
     body);
+  if (tab === 'media' || tab === 'assets') onboardEvent(tab);
   state.primary = primaryFor(c);
   body.append(await ({ overview, assets, media, launch, results }[tab] || overview)(c));
   watchResearch(c, tab);
@@ -990,6 +1079,7 @@ async function viewJournalists() {
       h('div', { class: 'row' },
         h('a', { class: 'btn ghost sm', href: '/api/people/export.csv?source=list', download: 'my-journalists.csv' }, 'Export your list'),
         pro ? h('a', { class: 'btn ghost sm', href: '/api/people/export.csv', download: 'all-journalists.csv' }, 'Export everyone') : h('a', { class: 'lock', href: '#/plans' }, '🔒 Export researched: Pro'))),
+    tip('journalists'),
     h('div', { class: 'statrow' }, fig('Journalists', data.stats.total, 'you can pitch'), fig('From your list', data.stats.list, 'uploaded by you'), fig('Researched', data.stats.research, 'found by Relay'), fig('Need re-checking', data.stats.stale, 'verified over 12 months ago')),
     params.get('verified') || params.get('zone') ? h('div', { class: 'banner', style: 'margin-top:16px' }, `Showing verified ${ZONE[params.get('zone')] || ''} journalists${params.get('verified') ? ` for ${catLabel(params.get('verified'))}` : ''}: each has a working address and a bylined article on the topic in the last 2 years. `, h('a', { href: '#/journalists' }, 'Show everyone')) : null,
     importPanel,
@@ -1160,6 +1250,7 @@ async function viewOpportunities() {
       h('div', { class: 'row', style: 'gap:8px' },
         h('a', { class: 'btn ghost sm', href: '#/opportunities?edit=1' }, 'What we comment on'),
         h('button', { class: 'btn pri sm', id: 'radar-scan', type: 'button', disabled: r.running, onclick: (e) => scan(e.currentTarget) }, r.running ? 'Scanning…' : 'Scan now'))),
+    tip('opportunities'),
     h('p', { class: 'muted lede2' }, `Stories from the last two days where ${r.profile.spokespeople.map((x) => x.name).join(' or ')} can add a useful comment. Reporters on deadline want expert sources fast, so pitch the same day.`),
     r.running ? h('div', { class: 'banner' }, 'Scanning today’s news for your topics… new opportunities appear here when it’s done.') : null,
     !r.claude ? h('div', { class: 'banner' }, 'Without Claude, Relay lists on-topic stories but doesn’t draft comments or judge fit. Add an Anthropic key to turn that on.') : null,
@@ -1440,12 +1531,26 @@ async function adminCoverageView(ov) {
 async function adminUsersView() {
   const u = await api('admin/users');
   if (!u.accounts) return h('div', { class: 'empty' }, h('h2', {}, 'Single-user mode'), h('p', {}, 'Accounts are off on this server, so there’s one shared workspace.'), u.legacy ? h('p', { class: 'muted' }, `${u.legacy.campaigns} campaigns · ${u.legacy.live} live`) : null);
+  const f = u.funnel;
+  const dur = (hrs) => (hrs == null ? '—' : hrs < 1 ? `${Math.max(1, Math.round(hrs * 60))} min` : hrs < 48 ? `${Math.round(hrs)} h` : `${Math.round(hrs / 24)} days`);
+  // How far new accounts get: one bar per step, as a share of everyone who signed up.
+  const funnelBox = f?.accounts ? h('section', { class: 'sec funnel' },
+    h('h4', {}, 'Getting started', h('span', {}, `${n0(f.accounts)} account${f.accounts === 1 ? '' : 's'} since onboarding began`)),
+    h('div', { class: 'funnelfacts' },
+      kpi('Median time to first campaign', dur(f.medianHoursToFirst), 'from sign-up to their own campaign'),
+      kpi('Built one on day one', `${n0(f.sameDay)} of ${n0(f.accounts)}`, f.accounts ? `${Math.round((f.sameDay / f.accounts) * 100)}%` : '')),
+    h('ol', { class: 'funnelbars', 'aria-label': 'How far new accounts get' }, ...f.steps.map((st) => {
+      const pct = f.accounts ? Math.round((st.count / f.accounts) * 100) : 0;
+      return h('li', {}, h('span', { class: 'l' }, st.label), h('span', { class: 'bar', 'aria-hidden': 'true' }, h('span', { style: `width:${Math.max(pct, st.count ? 1 : 0)}%` })), h('span', { class: 'v' }, `${n0(st.count)} · ${pct}%`));
+    }))) : h('p', { class: 'small muted', style: 'margin:0' }, 'The getting-started funnel appears here once people sign up.');
   return h('div', { class: 'stack', style: 'gap:14px' },
     h('p', { class: 'muted', style: 'margin:0' }, `${n0(u.total)} account${u.total === 1 ? '' : 's'} · ${n0(u.active7d)} active this week. Each account’s campaigns and contact list are private; the journalist database is shared.`),
-    h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'User'), h('th', {}, 'Sign-in'), h('th', {}, 'Joined'), h('th', {}, 'Last active'), h('th', { class: 'num' }, 'Campaigns'), h('th', { class: 'num' }, 'Live'), h('th', { class: 'num' }, 'Pitches · 30d'), h('th', {}, ''))),
+    funnelBox,
+    h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'User'), h('th', {}, 'Sign-in'), h('th', {}, 'Joined'), h('th', {}, 'Last active'), h('th', {}, 'First campaign'), h('th', { class: 'num' }, 'Campaigns'), h('th', { class: 'num' }, 'Live'), h('th', { class: 'num' }, 'Pitches · 30d'), h('th', {}, ''))),
       h('tbody', {}, ...u.rows.map((r) => h('tr', {},
         h('td', {}, h('div', { class: 'userc' }, h('span', { class: 'acct sm', 'aria-hidden': 'true' }, r.picture ? h('img', { src: r.picture, alt: '', referrerpolicy: 'no-referrer' }) : (r.name || r.email)[0].toUpperCase()), h('div', {}, h('div', {}, r.name || r.email), r.name ? h('div', { class: 'small muted' }, r.email) : null))),
         h('td', {}, r.signIn), h('td', { class: 'muted' }, fmt.rel(r.createdAt)), h('td', {}, fmt.rel(r.lastLoginAt)),
+        h('td', { class: r.firstOwnAt ? '' : 'muted' }, r.firstOwnAt ? `after ${dur(r.hoursToFirst)}` : r.legacy ? '—' : r.example ? 'only the example' : 'not yet'),
         h('td', { class: 'num' }, n0(r.campaigns)), h('td', { class: 'num' }, n0(r.live)), h('td', { class: 'num' }, `${n0(r.pitches30d)}${r.replies30d ? ` · ${n0(r.replies30d)} replies` : ''}`),
         h('td', {}, r.admin ? badge('Admin', 'ok') : null)))))));
 }
@@ -1496,6 +1601,7 @@ async function viewCampaigns() {
   state.primary = { run: () => { location.hash = '#/'; } }; state.save = null;
   const list = await loadList();
   render(h('div', { class: 'mast' }, h('div', {}, h('div', { class: 'eyebrow' }, `${list.length} campaign${list.length === 1 ? '' : 's'}`), h('h1', {}, 'Campaigns')), h('a', { class: 'btn pri', href: '#/' }, 'New campaign', kbd('N'))),
+    starterCard() || tip('campaigns'),
     list.length ? h('div', { class: 'tablewrap', style: 'border-top:0;margin-top:8px' }, h('table', {},
       h('thead', {}, h('tr', {}, h('th', {}, 'Campaign'), h('th', {}, 'Story'), h('th', {}, 'Status'), h('th', {}, 'Mode'), h('th', {}, 'Created'))),
       h('tbody', {}, ...list.map((c) => h('tr', {}, h('td', {}, h('a', { href: `#/c/${c.id}`, class: 'o', style: 'color:var(--ink);text-decoration:none' }, c.name)), h('td', { class: 'muted' }, c.topic), h('td', {}, badge(...(STATUS[c.status] || [c.status]))), h('td', { class: 'muted' }, c.mode), h('td', { class: 'muted num' }, fmt.ago(c.createdAt)))))))
@@ -1739,6 +1845,7 @@ $('#palette-btn').addEventListener('click', openPalette);
 
 async function route() {
   closeOverlay();
+  refreshOnboarding();
   if (!location.hash.includes('/media') && !location.hash.includes('journalists')) closeCard();
   const [, kind, id, tab] = location.hash.replace(/^#/, '').split('/');
   if (kind === 'c' && id) return viewCampaign(id, tab);
@@ -1760,6 +1867,7 @@ async function loadMe() {
   const initial = (u.name || u.email).trim()[0].toUpperCase();
   const menu = h('div', { class: 'acctmenu', hidden: true, role: 'menu' },
     h('div', { class: 'small' }, h('strong', {}, u.name || u.email), u.name ? h('div', { class: 'muted' }, u.email) : null, state.me.admin ? h('div', { class: 'muted' }, 'Administrator') : null),
+    h('button', { class: 'link', type: 'button', role: 'menuitem', onclick: async () => { state.me.onboarding = await api('onboarding', { method: 'POST', body: { reset: 'tips', ...(state.me.onboarding?.completedAt ? {} : { checklist: 'show' }) } }); drawStarter(); route(); toast('Tips are back on every page'); } }, 'Show tips again'),
     h('a', { class: 'link', href: '/about', role: 'menuitem' }, 'About Relay'),
     h('button', { class: 'link', type: 'button', role: 'menuitem', onclick: async () => { await fetch('/auth/logout', { method: 'POST' }); location.href = '/login'; } }, 'Sign out'));
   const btn = h('button', { class: 'acct', type: 'button', 'aria-label': `Account: ${u.email}`, 'aria-haspopup': 'menu', onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; } },
@@ -1777,4 +1885,4 @@ async function loadRadarCount() {
   if (c.new) a.append(h('span', { class: 'navcount', 'aria-label': `${c.new} new` }, String(c.new)));
 }
 loadStatus();
-loadMe().then(() => { route(); loadRadarCount(); });
+loadMe().then(() => { drawStarter(); route(); loadRadarCount(); });

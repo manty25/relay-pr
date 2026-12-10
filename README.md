@@ -233,6 +233,25 @@ On shared journalists, users can **Hide** someone for themselves; only the admin
 from before accounts existed move to that account the first time they sign in. More admins can be listed in
 `RELAY_ADMIN_EMAILS`. Admins get an **Admin** tab, and their Journalists tab is the same as everyone else's.
 
+### Getting started (new users)
+
+New accounts are guided to a first campaign with as little reading as possible:
+
+- **Welcome:** a new account lands on New Campaign with a short welcome and **See an example first**, which
+  builds a complete example campaign (a made-up company, clearly labelled, never sent) in one click.
+- **One tip per page:** the first visit to New Campaign, Campaigns, each campaign tab, Journalists and
+  Opportunities shows a two-sentence tip (what the page is for, and the next action), closed with **Got it**.
+  Tips aren't pop-ups and don't block the page. **Show tips again** in the account menu brings them back.
+- **Checklist:** four steps, ticked off by what you actually do: build a campaign for your own news, review the
+  media list, send yourself a test email (or read the pitches, without an email service), and launch. It
+  shows as a card on the Campaigns page and a launcher in the corner of other pages, and disappears when done
+  (or when hidden).
+- **Admin → Users** shows how far new accounts get (signed up → example → own campaign → media list → test
+  email → launched), the median time from sign-up to a first campaign, and each account's time to first campaign.
+
+Seen tips and progress are saved per account (`users/<id>/onboarding.json`). Accounts that already had
+campaigns when this arrived start with tips seen and no checklist.
+
 ### About page and inquiries
 
 `/about` is a public page for new visitors: the problem Relay solves, how it works, what we promise, and a form
