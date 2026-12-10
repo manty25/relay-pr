@@ -1096,6 +1096,7 @@ async function viewJournalists() {
       h('div', { class: 'row' },
         h('a', { class: 'btn ghost sm', href: '/api/people/export.csv?source=list', download: 'my-journalists.csv' }, 'Export your list'),
         pro ? h('a', { class: 'btn ghost sm', href: '/api/people/export.csv', download: 'all-journalists.csv' }, 'Export everyone') : h('a', { class: 'lock', href: '#/plans' }, '🔒 Export researched: Pro'))),
+    dbSwitch('people'),
     tip('journalists'),
     h('div', { class: 'statrow' }, fig('Journalists', data.stats.total, 'you can pitch'), fig('From your list', data.stats.list, 'uploaded by you'), fig('Researched', data.stats.research, 'found by Relay'), fig('Need re-checking', data.stats.stale, 'verified over 12 months ago')),
     params.get('verified') || params.get('zone') ? h('div', { class: 'banner', style: 'margin-top:16px' }, `Showing verified ${ZONE[params.get('zone')] || ''} journalists${params.get('verified') ? ` for ${catLabel(params.get('verified'))}` : ''}: each has a working address and a bylined article on the topic in the last 2 years. `, h('a', { href: '#/journalists' }, 'Show everyone')) : null,
@@ -1130,6 +1131,79 @@ async function viewJournalists() {
     data.hidden > 0 ? h('div', { class: 'banner', style: 'margin-top:20px' }, `${data.hidden} more researched journalists match. Pro shows your whole database. `, h('a', { href: '#/plans' }, 'See plans →')) : null,
     h('p', { class: 'small muted', style: 'margin-top:20px' }, '“Your list” is what you upload — Relay never changes or shares it. “Researched” journalists are found and kept up to date by Relay; Relay sends your pitches to their addresses, and a journalist who replies becomes your contact. Tags are yours: use them to group journalists, then add a whole tag to a campaign.'));
   refreshBulk();
+}
+
+// Switch between the people in the database and the top outlets per sector.
+const dbSwitch = (cur) => h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' },
+  h('button', { type: 'button', 'aria-pressed': String(cur === 'people'), onclick: () => { location.hash = '#/journalists'; } }, 'People'),
+  h('button', { type: 'button', 'aria-pressed': String(cur === 'outlets'), onclick: () => { location.hash = '#/outlets'; } }, 'Top outlets by sector'));
+
+// ---- Top outlets: the publications that matter most per sector, US and EU, with evidence and who Relay knows there ----
+const OUTLET_TYPE = { national: 'National', business: 'Business', trade: 'Trade press', specialist: 'Specialist', newsletter: 'Newsletter', broadcast: 'Broadcast', regional: 'Regional' };
+async function viewOutlets() {
+  state.view = 'outlets'; state.campaign = null; setNav('journalists'); renderMode(); state.save = null;
+  const params = new URLSearchParams(location.hash.split('?')[1] || '');
+  const index = await api('mediamap');
+  const admin = index.admin;
+  const sectors = index.sectors;
+  const zone = params.get('zone') === 'eu' ? 'eu' : 'us';
+  const sector = params.get('sector') || (sectors.find((x) => x[zone]) || sectors[0])?.id;
+  const d = sector ? await api(`mediamap?${new URLSearchParams({ sector, zone })}`) : { outlets: [] };
+  const go = (k, v) => { const p = new URLSearchParams(params); p.set(k, v); if (k === 'zone' && !p.get('sector')) p.set('sector', sector); location.hash = `#/outlets?${p}`; };
+
+  const sectorSel = h('select', { 'aria-label': 'Sector', onchange: (e) => go('sector', e.target.value) },
+    ...sectors.map((x) => h('option', { value: x.id, selected: x.id === sector }, `${x.label}${x[zone] ? ` (${x[zone]})` : ''}`)));
+  const zoneChips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Region' }, ...[['us', 'United States'], ['eu', 'European Union']]
+    .map(([z, l]) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(z === zone), onclick: () => go('zone', z) }, l)));
+  const decide = (o, decision) => api('admin/mediamap/decide', { method: 'POST', body: { sector, zone, domain: o.domain, decision } }).then(() => { toast(decision === 'hidden' ? `${o.name} hidden from users` : decision === 'reset' ? 'Back to what the evidence says' : `${o.name} shown to users`); viewOutlets(); });
+
+  const label = sectors.find((x) => x.id === sector)?.label || '';
+  const rows = d.outlets || [];
+  const people = (o) => o.onSector ? `${o.onSector} on ${label.toLowerCase()}` : o.journalists ? `${o.journalists} known, none on this sector yet` : 'None known yet';
+  const table = rows.length ? h('div', { class: 'tablewrap', style: 'margin-top:14px' }, h('table', { class: 'outlets' },
+    h('thead', {}, h('tr', {}, h('th', { class: 'num' }, '#'), h('th', {}, 'Outlet'), h('th', {}, 'Why it matters'), h('th', {}, 'Journalists'), h('th', {}, ''))),
+    h('tbody', {}, ...rows.map((o) => h('tr', { class: o.status !== 'confirmed' ? 'dim' : '' },
+      h('td', { class: 'num' }, o.rank || '–'),
+      h('td', {}, h('strong', {}, o.name), h('div', { class: 'small muted' }, [o.domain, o.country].filter(Boolean).join(' · ')),
+        h('div', { class: 'src' }, OUTLET_TYPE[o.type] ? badge(OUTLET_TYPE[o.type]) : null,
+          admin && o.status === 'proposed' ? badge('Not confirmed', 'warn') : null, admin && o.status === 'hidden' ? badge('Hidden', 'warn') : null,
+          admin && o.decision === 'added' ? badge('Added by you') : null)),
+      h('td', { class: 'small' }, o.why ? h('div', {}, o.why) : null,
+        o.sample?.[0] && /^https?:\/\//.test(o.sample[0].url) ? h('div', { class: 'muted' }, h('a', { href: o.sample[0].url, target: '_blank', rel: 'noopener' }, `“${o.sample[0].title.slice(0, 80)}”`), ` · ${fmt.rel(o.sample[0].date)}`) : null,
+        o.articles ? h('div', { class: 'muted' }, `${o.articles} ${o.articles === 1 ? 'story' : 'stories'} on the sector found this year`) : admin ? h('div', { class: 'muted' }, 'No recent stories found') : null),
+      h('td', { class: 'small' }, people(o), o.reachable ? h('div', { class: 'muted' }, `${o.reachable} reachable`) : null),
+      h('td', { class: 'small', style: 'white-space:nowrap' }, o.journalists ? h('a', { href: `#/journalists?${new URLSearchParams({ q: o.name })}` }, 'See journalists →') : null,
+        admin ? h('div', { class: 'row', style: 'gap:10px;margin-top:4px' },
+          o.status !== 'hidden' ? h('button', { class: 'link', type: 'button', onclick: () => decide(o, 'hidden') }, 'Hide') : null,
+          o.status !== 'confirmed' ? h('button', { class: 'link', type: 'button', onclick: () => decide(o, 'confirmed') }, 'Show') : null,
+          o.decision && o.decision !== 'added' ? h('button', { class: 'link', type: 'button', onclick: () => decide(o, 'reset') }, 'Reset') : null) : null)))))) : null;
+
+  // Administrator: map sectors now, add an outlet by hand, and see the nightly progress.
+  let adminBox = null;
+  if (admin) {
+    const job = index.job || {}, rj = index.research || {};
+    const domainIn = h('input', { placeholder: 'outlet.com', 'aria-label': 'Outlet website' });
+    const nameIn = h('input', { placeholder: 'Name (optional)', 'aria-label': 'Outlet name' });
+    adminBox = h('details', { class: 'more', open: !rows.length },
+      h('summary', {}, 'Administrator', h('span', { class: 'muted small' }, job.running ? ` — mapping ${job.current} (${job.done} of ${job.total})` : rj.running ? ` — finding reporters at top outlets (${rj.done} of ${rj.total})` : ` — ${sectors.filter((x) => x.updatedAt).length} of ${sectors.length} sectors mapped`)),
+      h('p', { class: 'small muted' }, 'Each night Relay refreshes the five sectors mapped longest ago, then looks for reporters at top outlets where it knows fewer than three on the sector. Hidden outlets stay hidden; outlets you add or show stay on the list.'),
+      h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
+        h('button', { class: 'btn sm', type: 'button', disabled: job.running, onclick: (e) => busy(e.currentTarget, 'Starting…', () => api('admin/mediamap/run', { method: 'POST', body: { ids: [sector] } })).then(() => { toast(`Mapping ${label}; this takes a few minutes`); setTimeout(viewOutlets, 4000); }) }, `Map ${label} again`),
+        h('button', { class: 'btn ghost sm', type: 'button', disabled: job.running, onclick: (e) => { if (!confirm('Map every sector now? It runs in the background for about an hour.')) return; busy(e.currentTarget, 'Starting…', () => api('admin/mediamap/run', { method: 'POST', body: {} })).then(() => { toast('Mapping all sectors in the background'); setTimeout(viewOutlets, 4000); }); } }, 'Map all sectors now')),
+      h('form', { class: 'row', style: 'gap:8px;margin-top:12px;flex-wrap:wrap', onsubmit: async (e) => { e.preventDefault(); if (!domainIn.value.trim()) return domainIn.focus(); await api('admin/mediamap/decide', { method: 'POST', body: { sector, zone, domain: domainIn.value, name: nameIn.value, decision: 'added' } }).then(() => { toast('Added'); viewOutlets(); }).catch((err) => toast(err.message)); } },
+        h('div', { style: 'width:200px' }, domainIn), h('div', { style: 'width:220px' }, nameIn), h('button', { class: 'btn ghost sm', type: 'submit' }, `Add to ${label} (${zone.toUpperCase()})`)));
+    if (job.running || rj.running) setTimeout(() => { if (state.view === 'outlets' && !document.querySelector('.page input:focus')) viewOutlets(); }, 8000);
+  }
+
+  render(
+    h('div', { class: 'mast' }, h('div', {}, h('div', { class: 'eyebrow' }, 'Your media database'), h('h1', {}, 'Journalists'))),
+    dbSwitch('outlets'),
+    h('p', { class: 'muted lede2', style: 'margin-top:0' }, 'The publications that matter most in each sector: national and business titles, trade press and specialist sites. Each one is checked against what it actually published on the sector in the past year. Reporters at these outlets rank higher when your story is in their sector.'),
+    h('div', { class: 'row', style: 'gap:12px;margin:18px 0 6px;align-items:center;flex-wrap:wrap' }, h('div', { style: 'width:300px;max-width:100%' }, sectorSel), zoneChips),
+    adminBox,
+    table || h('div', { class: 'empty' }, h('h2', {}, sectors.some((x) => x.updatedAt) ? `No ${zone === 'eu' ? 'EU' : 'US'} outlets for ${label} yet` : 'Outlets are being mapped'),
+      h('p', {}, 'Relay maps a few sectors every night and checks each outlet against its recent coverage. This sector will appear soon.')),
+    d.updatedAt ? h('p', { class: 'small muted', style: 'margin-top:16px' }, `Updated ${fmt.rel(d.updatedAt)}. Sources: an editorial review of the sector and live news coverage in the ${zone === 'eu' ? 'EU member states' : 'United States'}.`) : null);
 }
 
 function importer(done) {
@@ -1883,6 +1957,7 @@ async function openPalette() {
   if (isAdmin()) add('Go to', 'Admin', () => { location.hash = '#/admin'; });
   add('Go to', 'Campaigns', () => { location.hash = '#/campaigns'; }, 'C');
   add('Go to', 'Journalists', () => { location.hash = '#/journalists'; }, 'J');
+  add('Go to', 'Top outlets by sector', () => { location.hash = '#/outlets'; });
   add('Actions', 'Import a contact list (CSV)', () => { location.hash = '#/journalists'; });
   add('Go to', 'Plans', () => { location.hash = '#/plans'; });
   if (c && !c.jobs?.length) add('Actions', 'Add journalists to this campaign', () => { location.hash = `#/c/${c.id}/media`; setTimeout(() => openAddJournalists(c), 300); }, 'A');
@@ -1969,11 +2044,12 @@ $('#palette-btn').addEventListener('click', openPalette);
 async function route() {
   closeOverlay();
   refreshOnboarding();
-  if (!location.hash.includes('/media') && !location.hash.includes('journalists')) closeCard();
+  if (!location.hash.includes('/media') && !location.hash.includes('journalists') && !location.hash.includes('outlets')) closeCard();
   const [, kind, id, tab] = location.hash.replace(/^#/, '').split('/');
   if (kind === 'c' && id) return viewCampaign(id, tab);
   if (kind === 'campaigns') return viewCampaigns();
   if (kind?.startsWith('journalists')) return viewJournalists();
+  if (kind?.startsWith('outlets')) return viewOutlets();
   if (kind === 'contacts' || kind?.startsWith('directory')) { location.replace('#/journalists'); return; }
   if (kind?.startsWith('opportunities')) return viewOpportunities();
   if (kind === 'admin') return viewAdmin(id);

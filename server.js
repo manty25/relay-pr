@@ -15,7 +15,7 @@ import { outboxFiles, emailProvider, sendTestEmail, checkEmailConnection, delive
 import { socialAdapters } from './src/distribute/social.js';
 import { newsroomRoot } from './src/distribute/newsroom.js';
 import { resolveLink, recordClick } from './src/distribute/tracking.js';
-import { llmAvailable, MODEL, translateCategory, classifyReply } from './src/generate/claude.js';
+import { llmAvailable, MODEL, translateCategory, classifyReply, proposeSectorOutlets, reviewSectorOutlets } from './src/generate/claude.js';
 import { verifyWebhook, handleInbound, inboundStatus, webhookSecret } from './src/distribute/inbound.js';
 import { databaseStatus } from './src/engine/dbstatus.js';
 import * as jp from './src/engine/jprefs.js';
@@ -23,7 +23,7 @@ import { adminOverview, usersOverview, researchOverview, systemOverview } from '
 import { loadRadar, saveProfile, suggestProfile, scanOpportunities, scanRunning, setStatus, opportunityById, commentaryBrief, scanDue } from './src/engine/radar.js';
 import { interviewStep } from './src/engine/interview.js';
 import { synthesize, ttsStatus, ttsProvider } from './src/distribute/tts.js';
-import { runHarvest, harvestRunning, coverageReport, loadState as harvestState, addCategory, removeCategory, updateCategory, startHarvestScheduler, harvestEnabled, nextRunAt, harvestHour } from './src/engine/harvest.js';
+import { runHarvest, harvestRunning, coverageReport, loadState as harvestState, addCategory, removeCategory, updateCategory, startHarvestScheduler, harvestEnabled, nextRunAt, harvestHour, categories as harvestCategories } from './src/engine/harvest.js';
 import { TOPICS } from './src/knowledge/topics.js';
 import { runResearch, researchState, researchEnabled, runTailoring, tailoringState, tailorEnabled, updateSelection } from './src/engine/campaign.js';
 import { searchDirectory, directoryStats, forgetJournalist, directoryCsv, flushDirectory } from './src/engine/directory.js';
@@ -37,6 +37,7 @@ import { BOOT_ID, redirectFor, startCanonicalChecks } from './src/canonical.js';
 import { onboardingState, updateOnboarding } from './src/engine/onboarding.js';
 import { formatsOverview, runFormatDiscovery, formatJobStatus } from './src/engine/formats.js';
 import { runVerification, verificationSummary, verifierCredits, verifierEnabled, verifyJobStatus } from './src/engine/verify.js';
+import { runMediaMap, mediaMapJobStatus, mediaMapOverview, decideOutlet, topOutlets, researchTopOutlets, topResearchStatus, loadMediaMap } from './src/engine/mediamap.js';
 import { sendingState, addDomain, checkDomain, removeDomain, senderFor, pitchDomain, ownerContext } from './src/distribute/sending.js';
 import { addInquiry, listInquiries, setInquiryStatus, inquiryText, TOPICS as INQUIRY_TOPICS } from './src/engine/inquiries.js';
 import { rolesAllowed, previewBrief, websiteSuggestions } from './src/engine/campaign.js';
@@ -329,6 +330,7 @@ async function api(req, res, parts, url) {
     if (b === 'system') return send(res, 200, systemOverview());
     if (b === 'database.csv') return send(res, 200, directoryCsv(searchDirectory({ limit: Infinity }).rows), TYPES['.csv']);
     if (b === 'formats') return send(res, 200, formatsOverview());
+    if (b === 'mediamap') return send(res, 200, mediaMapOverview());
     if (b === 'verify') return send(res, 200, { ...verificationSummary(), credits: await verifierCredits() });
     if (b === 'brand') return send(res, 200, { name: brandName(), source: brandSource(), default: DEFAULT_BRAND, env: process.env.RELAY_BRAND_NAME || '' });
     if (b === 'inquiries') return send(res, 200, { rows: listInquiries(), topics: INQUIRY_TOPICS, inbox: auth.inquiryInbox(), emailOn: auth.emailConfigured() });
@@ -341,6 +343,24 @@ async function api(req, res, parts, url) {
     const max = Math.max(1, Math.min(5000, Number((await readBody(req)).maxChecks) || Number(process.env.RELAY_VERIFY_MAX || 1500)));
     if (!verifyJobStatus().running) runVerification({ maxChecks: max }).catch((e) => console.error('verify', e.message));
     return send(res, 202, verifyJobStatus());
+  }
+  // Top outlets per sector: map sectors now (all, or the given ids), then research reporters at the top outlets.
+  if (a === 'admin' && m === 'POST' && b === 'mediamap') {
+    if (process.env.RELAY_OFFLINE === '1') throw new HttpError(400, 'Mapping sectors needs internet access (RELAY_OFFLINE is set).');
+    const body = await readBody(req);
+    if (c2 === 'run') {
+      const ids = Array.isArray(body.ids) && body.ids.length ? body.ids.map(String) : null;
+      if (!mediaMapJobStatus().running) {
+        runMediaMap({ ids: ids || harvestCategories().map((c) => c.id), propose: llmAvailable() ? proposeSectorOutlets : null, review: llmAvailable() ? reviewSectorOutlets : null })
+          .then(() => (body.research === false ? null : researchTopOutlets({ minutes: 60 }))).catch((e) => console.error('media map', e.message));
+      }
+      return send(res, 202, { map: mediaMapJobStatus(), research: topResearchStatus() });
+    }
+    if (c2 === 'research') {
+      if (!topResearchStatus().running) researchTopOutlets({ minutes: Math.max(5, Math.min(180, Number(body.minutes) || 60)), max: Math.max(1, Math.min(400, Number(body.max) || 80)) }).catch((e) => console.error('top outlet research', e.message));
+      return send(res, 202, { map: mediaMapJobStatus(), research: topResearchStatus() });
+    }
+    if (c2 === 'decide') return send(res, 200, decideOutlet(String(body.sector || ''), String(body.zone || ''), { domain: body.domain, decision: body.decision, name: String(body.name || '').slice(0, 120), type: String(body.type || '').slice(0, 30) }));
   }
   if (a === 'admin' && m === 'POST' && b === 'formats' && c2 === 'run') {
     if (process.env.RELAY_OFFLINE === '1') throw new HttpError(400, 'Reading outlets needs internet access (RELAY_OFFLINE is set).');
@@ -373,6 +393,21 @@ async function api(req, res, parts, url) {
       const added = body.add ? addCategory({ label: String(body.add.label || ''), phrases: [].concat(body.add.phrases || []).map(String).flatMap((x) => x.split(',')).map((x) => x.trim()).filter(Boolean) }) : null;
       return send(res, 200, { added, coverage: coverageReport() });
     }
+  }
+  // Top outlets per sector (US and EU), for everyone; the administrator also sees proposed and hidden ones.
+  if (a === 'mediamap' && m === 'GET') {
+    const sector = url.searchParams.get('sector');
+    if (!sector) {
+      const mm = loadMediaMap();
+      const sectors = harvestCategories().map((c) => ({ id: c.id, label: c.label, updatedAt: mm.sectors[c.id]?.updatedAt || '',
+        us: (mm.sectors[c.id]?.us?.outlets || []).filter((o) => o.status === 'confirmed').length, eu: (mm.sectors[c.id]?.eu?.outlets || []).filter((o) => o.status === 'confirmed').length }));
+      return send(res, 200, { sectors, admin: Boolean(admin), job: admin ? mediaMapJobStatus() : undefined, research: admin ? topResearchStatus() : undefined });
+    }
+    const zone = url.searchParams.get('zone') === 'eu' ? 'eu' : 'us';
+    const r = topOutlets(sector, zone, { admin });
+    if (!admin) r.outlets = r.outlets.map(({ domain, name, type, country, why, articles, sample, rank, journalists, onSector, reachable }) => ({ domain, name, type, country, why, articles, sample, rank, journalists, onSector, reachable }));
+    if (!admin) delete r.job;
+    return send(res, 200, { ...r, admin: Boolean(admin), label: harvestCategories().find((c) => c.id === sector)?.label || sector });
   }
   if (a === 'people') {
     const plan = currentPlan();
@@ -693,7 +728,7 @@ export function start({ port = PORT, host = HOST } = {}) {
   for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { flushDirectory(); process.exit(0); });
   if (process.env.RELAY_OFFLINE !== '1') setTimeout(() => startArticleBackfill(allPeople, { concurrency: 2 }).catch(() => null), 3 * 60000).unref();
   startRadarScheduler();
-  const tick = startHarvestScheduler({ translate: llmAvailable() ? translateCategory : null });
+  const tick = startHarvestScheduler({ translate: llmAvailable() ? translateCategory : null, propose: llmAvailable() ? proposeSectorOutlets : null, review: llmAvailable() ? reviewSectorOutlets : null });
   if (tick) { tick.unref?.(); console.log(`Daily journalist research: on, ${String(harvestHour()).padStart(2, '0')}:00 UTC`); }
   return server;
 }

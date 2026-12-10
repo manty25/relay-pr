@@ -278,7 +278,15 @@ export function nextRunAt(state = loadState(), now = new Date()) {
   return at < now ? now : at;
 }
 
-export function startHarvestScheduler({ translate } = {}) {
+// After the daily research: refresh a few sectors' top outlets (RELAY_MEDIAMAP_DAILY, default 5) and research
+// reporters at top outlets that still lack them, then learn address formats and check likely addresses.
+async function topOutletsDaily({ propose, review }) {
+  const mm = await import('./mediamap.js');
+  await mm.runMediaMap({ propose, review });
+  await mm.researchTopOutlets({ minutes: 30 });
+}
+
+export function startHarvestScheduler({ translate, propose = null, review = null } = {}) {
   if (!harvestEnabled()) return null;
   // A run interrupted by a restart is marked as such.
   const s = loadState();
@@ -299,7 +307,7 @@ export function startHarvestScheduler({ translate } = {}) {
     const st = loadState();
     const now = new Date();
     if (!harvestRunning() && st.lastRunDate !== now.toISOString().slice(0, 10) && now.getUTCHours() >= harvestHour() && !(st.backoffUntil && new Date(st.backoffUntil) > now)) {
-      runHarvest({ translate }).then(() => runFormatDiscovery({ minutes: 30 })).then(() => runVerification({ maxChecks: Number(process.env.RELAY_VERIFY_DAILY || 300) })).catch((e) => console.error('daily research', e.message));
+      runHarvest({ translate }).then(() => topOutletsDaily({ propose, review }).catch((e) => console.error('top outlets', e.message))).then(() => runFormatDiscovery({ minutes: 30 })).then(() => runVerification({ maxChecks: Number(process.env.RELAY_VERIFY_DAILY || 300) })).catch((e) => console.error('daily research', e.message));
     }
   };
   setTimeout(tick, 60000);

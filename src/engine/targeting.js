@@ -1,15 +1,17 @@
 // Media targeting: relevance-first, recency-ranked, one reporter per outlet (TG-1..TG-7).
 import { OUTLETS } from '../knowledge/outlets.js';
-import { TOPIC_BY_ID } from '../knowledge/topics.js';
+import { TOPIC_BY_ID, CATEGORIES } from '../knowledge/topics.js';
 import { demoDeskContact, isSuppressed, pitchedRecently } from './contacts.js';
 import { domainOf } from './discovery.js';
 import { registrable } from './research.js';
 import { allPrefs, blockedBy } from './jprefs.js';
 import { loadOutlets, loadJournalists } from './directory.js';
 import { identify, outletFromDomain } from './inbox.js';
+import { topOutletIndex } from './topindex.js';
 
 const REGION_TZ = { us: 'America/New_York', uk: 'Europe/London', eu: 'Europe/Berlin', global: 'America/New_York', local: '' };
 const MIN_RELEVANCE = 0.2;
+const CATEGORY_LABEL = Object.fromEntries(CATEGORIES.map((c) => [c.id, c.label.toLowerCase()]));
 const outletByDomain = new Map(OUTLETS.map((o) => [o.domain.split('/')[0], o]));
 
 export function findOutlet(domain) {
@@ -141,6 +143,12 @@ export function buildTargets({ brief, cls, nw, flags, discovery, contacts = [], 
 
   const excluded = { offBeat: 0, suppressed: 0, recentlyPitched: 0, tier: 0, local: 0, outOfArea: 0, journalistPrefs: 0 };
   const scored = [];
+  // Outlets on the sector media map for this story's sectors (and region) rank a little higher.
+  const topIdx = topOutletIndex();
+  const storySectors = new Set([...(cls.beats || []), ...(cls.specificBeats || [])]);
+  const storyZone = ['us', 'eu'].includes(brief.region) ? brief.region : null;
+  const topFor = (c) => (topIdx.get(registrable(c.domain || String(c.email || '').split('@')[1] || '')) || [])
+    .filter((x) => storySectors.has(x.sector) && (!storyZone || x.zone === storyZone)).sort((a, b) => a.rank - b.rank)[0] || null;
   // Journalists' own settings (their Relay page) bind every user: pauses, limits, beats, topics to avoid.
   const jp = allPrefs();
   const prefTerms = [...terms, brief.news, ...(cls.specificBeats || [])];
@@ -168,11 +176,14 @@ export function buildTargets({ brief, cls, nw, flags, discovery, contacts = [], 
     const regionFit = c.region === brief.region || c.region === 'global' || c.region === 'local' ? 1 : 0.6;
     // A named reporter beats a desk address, which beats a test desk (still one per outlet, TG-2).
     const personBonus = c.desk ? 1 : c.source === 'import' || c.source === 'directory' ? 3 : c.source === 'directory-desk' ? 1 : 0;
-    const score = Math.round(100 * (0.45 * rel.value + 0.25 * rec.value + 0.2 * tierW[c.tier] + 0.1 * regionFit)) + personBonus;
+    const top = topFor(c);
+    const topBonus = top ? (top.rank <= 10 ? 4 : 2) : 0;
+    const score = Math.round(100 * (0.45 * rel.value + 0.25 * rec.value + 0.2 * tierW[c.tier] + 0.1 * regionFit)) + personBonus + topBonus;
     const fitScore = Math.min(100, score);
     const reasons = [c.discovered ? 'found by live news search' : `beat: ${rel.matched.slice(0, 3).join(', ')}`];
     if (c.source === 'directory') reasons.unshift('researched reporter');
     if (c.desk) reasons.unshift(`shared inbox (${c.desk})`);
+    if (top) reasons.push(`top ${top.zone.toUpperCase()} outlet for ${CATEGORY_LABEL[top.sector] || top.sector} (#${top.rank})`);
     if (rec.article) reasons.push(`covered “${rec.article.title.slice(0, 70)}” ${rec.article.age}d ago`);
     reasons.push(`tier ${c.tier}`);
     scored.push({

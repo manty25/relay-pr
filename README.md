@@ -267,6 +267,46 @@ to see those people with their evidence article. **Run now** starts a run, and y
 A campaign in a new sector adds its sector automatically. Standard shows the first 50 researched journalists;
 set `RELAY_PLAN=pro` to see the whole database.
 
+### Top outlets by sector
+
+Users expect Relay to know the publications that matter in their sector. **Journalists → Top outlets by sector**
+lists them for each research category, in the US and in the EU: national and business titles, trade press,
+specialist sites, newsletters and broadcasters. Each one is ranked and shows why it matters, a recent story on the
+sector, and how many journalists Relay knows there.
+
+**How a sector is mapped** (`src/engine/mediamap.js`):
+1. Claude proposes up to 30 outlets that matter most for the sector and region (EU member states only; no UK,
+   Swiss or Norwegian outlets; no wires, aggregators or company blogs).
+2. Google News is searched for the sector's phrases: the US edition for the US, and 12 EU editions in their own
+   languages for the EU. Every outlet that covered the sector in the past year is noted, with sample headlines.
+3. Proposed outlets with little coverage get a targeted search on their own site.
+4. Claude reviews the outlets found only through coverage. It drops vendors, governments, stock-quote sites,
+   press-release sites and outlets outside the region, and rates the rest by importance.
+
+An outlet is **confirmed**, and shown to users, only when it has recent stories on the sector. Without Claude, only
+outlets with a clear country signal and steady coverage are kept. Ranking combines coverage (log scale), Claude's
+order or importance rating, and Relay's catalogue tier. The map is stored in `directory/mediamap.json`.
+
+**Every night**, after the daily research, Relay:
+- refreshes the 5 sectors mapped longest ago (`RELAY_MEDIAMAP_DAILY`), so each sector is renewed about weekly;
+- reads the recent sector stories of top-20 outlets where it knows fewer than 3 reporters on the sector, adding the
+  reporters with the story as evidence (`RELAY_TOPOUTLETS_DAILY`, default 40 outlets, at most 30 minutes; an
+  outlet is retried after 14 days).
+
+**In campaigns**, reporters at a top outlet for the story's sector rank a little higher. The reason line shows
+"top US outlet for cybersecurity (#3)".
+
+**The administrator** sees unconfirmed and hidden outlets too. They can:
+- **Hide** an outlet from users, or **Show** one that wasn't confirmed;
+- **Reset** an outlet to what the evidence says;
+- add an outlet by hand;
+- **Map this sector again**, or **Map all sectors now** (in the background, about an hour; it then finds reporters
+  at the new top outlets).
+
+Decisions are kept when a sector is refreshed. API: `GET /api/mediamap` (sectors), `GET
+/api/mediamap?sector=&zone=us|eu`, `GET /api/admin/mediamap`, and `POST /api/admin/mediamap/run | research |
+decide`.
+
 ### Accounts and sign-in
 
 On a deployment (Render sets `RENDER=true`, or set `RELAY_AUTH=on`), everyone signs in. There are two ways:

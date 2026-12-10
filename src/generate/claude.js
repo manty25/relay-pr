@@ -441,3 +441,63 @@ ${list}
   const d = JSON.parse(msg.content.filter((b) => b.type === 'text').map((b) => b.text).join(''));
   return { opportunities: (d.opportunities || []).slice(0, 6), usage: { input_tokens: msg.usage.input_tokens, output_tokens: msg.usage.output_tokens } };
 }
+
+// ---------------------------------------------------------------- top publications per sector
+
+const SECTOR_OUTLETS_SCHEMA = obj({ outlets: arr(obj({
+  name: str, domain: str, type: { type: 'string', enum: ['national', 'business', 'trade', 'specialist', 'newsletter', 'broadcast', 'regional', 'wire'] }, country: str, why: str,
+})) });
+const SECTOR_OUTLETS_SYSTEM = `You are a senior media researcher at a PR agency. For one sector and one region, list the publications that matter most for earning press coverage in that sector, most important first.
+
+Include: national newspapers and business titles whose coverage of this sector is significant (use the paper's own domain), the sector's trade press, specialist sites, influential newsletters, and broadcasters with a dedicated beat.
+Exclude: press-release wires and distribution services, aggregators, company blogs, vendor content hubs, social networks, academic journals.
+For Europe: only outlets based in EU member states, or pan-European outlets published from one. No UK, Swiss or Norwegian outlets. Spread across the larger markets (Germany, France, Spain, Italy, Netherlands, Poland, the Nordics, Belgium, Ireland, Austria) and include the leading pan-European titles.
+Give each outlet's main website domain exactly (e.g. handelsblatt.com), its type, its country (English name, e.g. "Germany", "United States"), and why it matters in a short phrase (under 15 words).
+Only list outlets you are confident exist and cover this sector. Up to 30.`;
+
+export async function proposeSectorOutlets({ label, phrases = [], zone }) {
+  const stream = client().beta.messages.stream({
+    model: MODEL,
+    max_tokens: 8000,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    thinking: { type: 'adaptive' },
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: SECTOR_OUTLETS_SCHEMA } },
+    system: SECTOR_OUTLETS_SYSTEM,
+    messages: [{ role: 'user', content: `Sector: ${label}\nTypical coverage: ${phrases.join(', ')}\nRegion: ${zone === 'eu' ? 'European Union' : 'United States'}` }],
+  });
+  const msg = await stream.finalMessage();
+  if (msg.stop_reason === 'refusal' || msg.stop_reason === 'max_tokens') throw new Error(`Claude did not finish (${msg.stop_reason})`);
+  const d = JSON.parse(msg.content.filter((b) => b.type === 'text').map((b) => b.text).join(''));
+  return (d.outlets || []).slice(0, 30);
+}
+
+// Outlets found only through news coverage: which are real editorial publications for the sector, where, how important.
+const OUTLET_REVIEW_SCHEMA = obj({ outlets: arr(obj({
+  domain: str, keep: { type: 'boolean' }, name: str,
+  type: { type: 'string', enum: ['national', 'business', 'trade', 'specialist', 'newsletter', 'broadcast', 'regional', 'other'] },
+  country: str, importance: { type: 'integer', enum: [1, 2, 3, 4, 5] }, why: str,
+})) });
+const OUTLET_REVIEW_SYSTEM = `You review websites that published articles on one sector, for a PR agency's media list of that sector's most relevant publications in one region.
+For each site decide keep=true only if it is an editorial news publication (newspaper, magazine, trade press, specialist news site, newsletter or broadcaster with its own journalists) that covers this sector meaningfully, AND it is based in the region (for the European Union: an EU member state, or pan-European published from one; not the UK, Switzerland or Norway).
+keep=false for: companies and vendors publishing about themselves or their market (blogs, research hubs), governments and public bodies, financial-data and stock-quote sites, press-release and content-distribution sites, aggregators, personal blogs, law-firm or lead-generation sites, and outlets based outside the region.
+Give the publication's proper name, its type, its country (English name, e.g. "Germany"), its importance for this sector in the region (5 = a leading title, 1 = minor), and why it matters in under 12 words. Use the sample headlines as evidence. Return every domain you were given.`;
+
+export async function reviewSectorOutlets({ label, zone, candidates }) {
+  if (!candidates.length) return [];
+  const list = candidates.map((c) => `- ${c.domain} (${c.name || 'name unknown'}; ${c.articles} recent articles)\n${c.titles.map((t) => `    · ${t}`).join('\n')}`).join('\n');
+  const stream = client().beta.messages.stream({
+    model: MODEL,
+    max_tokens: 12000,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    thinking: { type: 'adaptive' },
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: OUTLET_REVIEW_SCHEMA } },
+    system: OUTLET_REVIEW_SYSTEM,
+    messages: [{ role: 'user', content: `Sector: ${label}\nRegion: ${zone === 'eu' ? 'European Union' : 'United States'}\n\nSites:\n${list}` }],
+  });
+  const msg = await stream.finalMessage();
+  if (msg.stop_reason === 'refusal' || msg.stop_reason === 'max_tokens') throw new Error(`Claude did not finish (${msg.stop_reason})`);
+  const d = JSON.parse(msg.content.filter((b) => b.type === 'text').map((b) => b.text).join(''));
+  return d.outlets || [];
+}

@@ -1,0 +1,153 @@
+// Top publications per sector: Claude's proposals checked against live coverage, administrator decisions,
+// the user-facing list, and research that adds reporters at top outlets.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { isolate } from './helpers.js';
+
+isolate('mediamap');
+delete process.env.RELAY_OFFLINE;
+const H = await import('../src/engine/harvest.js');
+const M = await import('../src/engine/mediamap.js');
+const { loadJournalists, saveJournalists } = await import('../src/engine/directory.js');
+const { CATEGORIES } = await import('../src/knowledge/topics.js');
+for (const c of CATEGORIES) if (c.id !== 'finance') H.removeCategory(c.id);
+const cat = H.categories().find((c) => c.id === 'finance');
+
+const today = new Date().toISOString().slice(0, 10);
+const old = '2023-01-05';
+const rssItem = (title, source, site, date = today, n = 0) => `<item><title>${title} - ${source}</title><link>https://news.google.com/rss/articles/${site}-${encodeURIComponent(title)}-${n}</link><pubDate>${new Date(date).toUTCString()}</pubDate><source url="https://www.${site}">${source}</source></item>`;
+const rss = (items) => `<rss><channel>${items.join('')}</channel></rss>`;
+const many = (k, source, site, date) => Array.from({ length: k }, (_, i) => rssItem(`${source} story ${i + 1} on payments`, source, site, date, i));
+const page = (author, slug) => `<html><head><script type="application/ld+json">${JSON.stringify({ '@type': 'NewsArticle', datePublished: `${today}T08:00:00Z`, author: { '@type': 'Person', name: author, url: `/author/${slug}` } })}</script></head><body><main>story</main></body></html>`;
+
+const searches = [];
+const SITES = {
+  'https://bigfinancenews.com/': '<html><head><link rel="alternate" type="application/rss+xml" href="/feed"></head><body>home</body></html>',
+  'https://bigfinancenews.com/feed': `<rss><channel><item><title>Payments startups raise record rounds</title><link>https://bigfinancenews.com/p1</link><pubDate>${new Date(today).toUTCString()}</pubDate></item></channel></rss>`,
+  'https://bigfinancenews.com/p1': page('Rosa Klein', 'rosa'),
+  'https://bigfinancenews.com/author/rosa': '<main><a href="mailto:rosa.klein@bigfinancenews.com">Email Rosa</a></main>',
+};
+const fakeFetch = async (url) => {
+  const u = String(url);
+  if (u.includes('news.google.com')) {
+    const q = decodeURIComponent(new URL(u).searchParams.get('q'));
+    const gl = new URL(u).searchParams.get('gl');
+    searches.push({ q, gl });
+    if (gl === 'US' && q === 'site:ledgerdaily.com fintech') return new Response(rss([rssItem('Ledger on fintech', 'Ledger Daily', 'ledgerdaily.com')]));
+    if (gl === 'US' && !q.startsWith('site:')) {
+      return new Response(rss([
+        rssItem('Banks and fintech', 'Ledger Daily', 'ledgerdaily.com', today, 7),
+        ...many(4, 'Vendor Blog', 'vendorblog.com'),
+        ...many(5, 'Big Finance News', 'bigfinancenews.com'),
+        ...many(5, 'TradingView', 'tradingview.com'),
+        ...many(3, 'Old Times', 'oldtimes.com', old),
+        rssItem('Press release', 'PR Newswire', 'prnewswire.com'),
+      ]));
+    }
+    if (gl === 'DE' && !q.startsWith('site:')) return new Response(rss([...many(3, 'Finanzblatt', 'finanzblatt.de'), ...many(2, 'Sometech', 'sometech.com')]));
+    return new Response(rss([]));
+  }
+  if (u.endsWith('/robots.txt')) return new Response('', { headers: { 'content-type': 'text/plain' } });
+  const body = SITES[u];
+  return body ? new Response(body, { headers: { 'content-type': 'text/html' } }) : new Response('nope', { status: 404 });
+};
+
+const propose = async ({ zone }) => zone === 'us'
+  ? [{ name: 'Ledger Daily', domain: 'https://www.ledgerdaily.com/', type: 'business', country: 'United States', why: 'The fintech business daily' },
+    { name: 'Any Wire', domain: 'anywire.com', type: 'wire', country: 'United States', why: 'Wire' },
+    { name: 'Ghost Magazine', domain: 'ghostmag.com', type: 'trade', country: 'United States', why: 'Maybe made up' }]
+  : [{ name: 'Brit Money', domain: 'britmoney.co.uk', type: 'trade', country: 'United Kingdom', why: 'UK' },
+    { name: 'Euro Finance', domain: 'eurofinance.eu', type: 'specialist', country: 'Pan-European', why: 'Pan-European fintech news' }];
+const reviews = [];
+const review = async ({ zone, candidates }) => {
+  reviews.push({ zone, domains: candidates.map((c) => c.domain) });
+  return candidates.map((c) => ({ domain: c.domain, keep: c.domain === 'bigfinancenews.com', name: c.domain === 'bigfinancenews.com' ? 'Big Finance News' : c.name, type: 'business', country: 'United States', importance: 4, why: 'Covers payments closely' }));
+};
+
+test('a sector map: Claude proposes, coverage confirms, the review drops vendors, stock sites and wires', async () => {
+  const out = await M.mapSector(cat, 'us', { propose, review, fetchImpl: fakeFetch, pause: 0 });
+  const by = Object.fromEntries(out.map((o) => [o.domain, o]));
+  assert.equal(by['ledgerdaily.com'].status, 'confirmed', 'proposed and covered');
+  assert.equal(by['ledgerdaily.com'].articles, 2, 'broad and site searches both count');
+  assert.equal(by['ledgerdaily.com'].why, 'The fintech business daily');
+  assert.equal(by['bigfinancenews.com'].status, 'confirmed', 'found through coverage, kept by the review');
+  assert.equal(by['bigfinancenews.com'].importance, 4);
+  assert.equal(by['ghostmag.com'].status, 'proposed', 'no coverage found: not shown to users');
+  assert.ok(!by['vendorblog.com'], 'the review dropped the vendor blog');
+  assert.ok(!by['tradingview.com'] && !by['prnewswire.com'], 'stock sites and wires never count');
+  assert.ok(!by['anywire.com'], 'Claude-proposed wires are skipped');
+  assert.ok(!by['oldtimes.com'], 'coverage older than a year does not count');
+  assert.deepEqual(reviews[0].domains.sort(), ['bigfinancenews.com', 'vendorblog.com'], 'only news-only outlets with steady coverage are reviewed');
+  assert.ok(searches.some((s) => s.q === 'site:ghostmag.com fintech'), 'proposed outlets without coverage get a targeted search');
+  assert.ok(by['bigfinancenews.com'].sample.length <= 3 && by['bigfinancenews.com'].sample[0].title.includes('payments'));
+});
+
+test('without Claude, news-only outlets need a clear region signal', async () => {
+  const us = await M.mapSector(cat, 'us', { fetchImpl: fakeFetch, pause: 0 });
+  assert.equal(us.length, 0, 'an unknown .com found in the US edition is not enough on its own');
+  const eu = await M.mapSector(cat, 'eu', { fetchImpl: fakeFetch, pause: 0 });
+  assert.deepEqual(eu.map((o) => [o.domain, o.country, o.status]), [['finanzblatt.de', 'Germany', 'confirmed']]);
+});
+
+test('EU lists: EU member states only; pan-European outlets proposed by Claude stay', async () => {
+  const eu = await M.mapSector(cat, 'eu', { propose, review, fetchImpl: fakeFetch, pause: 0 });
+  const domains = eu.map((o) => o.domain);
+  assert.ok(!domains.includes('britmoney.co.uk'), 'UK outlets are not EU');
+  assert.ok(domains.includes('eurofinance.eu'));
+});
+
+test('daily runs keep the administrator’s decisions; users see confirmed outlets only', async () => {
+  await M.runMediaMap({ ids: ['finance'], propose, review, fetchImpl: fakeFetch, pause: 0 });
+  let m = M.loadMediaMap();
+  assert.ok(m.sectors.finance.us.updatedAt && m.sectors.finance.eu.updatedAt);
+  assert.equal(m.runs[0].sectors, 1);
+  M.decideOutlet('finance', 'us', { domain: 'ledgerdaily.com', decision: 'hidden' });
+  M.decideOutlet('finance', 'us', { domain: 'ghostmag.com', decision: 'confirmed' });
+  M.decideOutlet('finance', 'us', { domain: 'https://www.paymentsweekly.com/', decision: 'added', name: 'Payments Weekly', type: 'trade' });
+  assert.throws(() => M.decideOutlet('finance', 'us', { domain: 'nowhere.com', decision: 'hidden' }), /isn’t on this list/);
+  assert.throws(() => M.decideOutlet('finance', 'xx', { domain: 'ledgerdaily.com', decision: 'hidden' }), /Choose/);
+  await M.runMediaMap({ ids: ['finance'], propose, review, fetchImpl: fakeFetch, pause: 0 });
+  m = M.loadMediaMap();
+  const by = Object.fromEntries(m.sectors.finance.us.outlets.map((o) => [o.domain, o]));
+  assert.equal(by['ledgerdaily.com'].status, 'hidden');
+  assert.equal(by['ghostmag.com'].status, 'confirmed');
+  assert.equal(by['paymentsweekly.com'].decision, 'added');
+
+  const user = M.topOutlets('finance', 'us');
+  assert.deepEqual(user.outlets.map((o) => o.domain).sort(), ['bigfinancenews.com', 'ghostmag.com', 'paymentsweekly.com']);
+  assert.deepEqual(user.outlets.map((o) => o.rank), [1, 2, 3]);
+  const admin = M.topOutlets('finance', 'us', { admin: true });
+  assert.ok(admin.outlets.some((o) => o.domain === 'ledgerdaily.com' && o.rank === null), 'the administrator still sees hidden outlets');
+  assert.equal(admin.outlets.at(-1).status, 'hidden', 'hidden ones come last');
+  M.decideOutlet('finance', 'us', { domain: 'ledgerdaily.com', decision: 'reset' });
+  assert.equal(M.topOutlets('finance', 'us').outlets.some((o) => o.domain === 'ledgerdaily.com'), true, 'reset restores the evidence-based status');
+
+  const idx = M.topOutletIndex();
+  assert.deepEqual(idx.get('bigfinancenews.com').map((x) => [x.sector, x.zone]), [['finance', 'us']]);
+  assert.ok(!idx.has('vendorblog.com'));
+});
+
+test('research at top outlets adds reporters on the sector, with evidence, and then moves on', async () => {
+  const queue = M.researchQueue();
+  assert.ok(queue.some((q) => q.domain === 'bigfinancenews.com' && q.zone === 'us'), 'a top outlet with no finance reporters is queued');
+  const r = await M.researchTopOutlets({ fetchImpl: fakeFetch, delayMs: 0, minutes: 2 });
+  assert.equal(r.running, false);
+  assert.ok(r.done >= 1);
+  const rosa = loadJournalists().find((j) => j.name === 'Rosa Klein');
+  assert.ok(rosa, 'the reporter behind the top outlet’s sector story is added');
+  assert.ok(rosa.beats.finance);
+  assert.equal(rosa.coverage.finance.url, 'https://bigfinancenews.com/p1');
+  assert.equal(rosa.emails[0].address, 'rosa.klein@bigfinancenews.com');
+  assert.ok(!M.researchQueue().some((q) => q.domain === 'bigfinancenews.com'), 'researched outlets wait two weeks');
+
+  // An outlet with three reporters on the sector needs no more research.
+  const list = loadJournalists();
+  for (const n of ['A One', 'B Two', 'C Three']) list.push({ id: `${n}@paymentsweekly.com`, name: n, outlet: 'Payments Weekly', domain: 'paymentsweekly.com', emails: [], social: {}, beats: { finance: 1 }, topics: {}, terms: {}, articles: [], regions: [], campaigns: [] });
+  saveJournalists(list);
+  assert.ok(!M.researchQueue().some((q) => q.domain === 'paymentsweekly.com'));
+  const ov = M.mediaMapOverview();
+  const row = ov.rows.find((x) => x.id === 'finance');
+  assert.equal(ov.mapped, 1);
+  assert.ok(row.us.confirmed >= 3 && row.us.staffed >= 1);
+  assert.equal(M.topOutlets('finance', 'us').outlets.find((o) => o.domain === 'paymentsweekly.com').onSector, 3);
+});

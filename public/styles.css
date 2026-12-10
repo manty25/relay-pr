@@ -669,3 +669,16 @@ body:has(.startercard) .starterwrap { display: none; }
 .domainbox { margin-top: 14px; padding: 14px 16px; border: 1px solid var(--rule2); border-radius: 8px; background: var(--card); }
 .dnstable td { vertical-align: top; }
 .dnsval { overflow-wrap: anywhere; max-width: 420px; }
+
+/* Top outlets by sector */
+table.outlets td.num, table.outlets th.num { width: 2.5em; text-align: right; color: var(--mut); }
+table.outlets tr.dim td { opacity: .55; }
+table.outlets td .src { margin-top: 4px; }
+/* Phones: each outlet is a small card (rank beside it) instead of a wide table. */
+@media (max-width: 640px) {
+  table.outlets thead { display: none; }
+  table.outlets tr { display: grid; grid-template-columns: 2.2em 1fr; column-gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+  table.outlets td { display: block; border: 0; padding: 2px 0; }
+  table.outlets td.num { grid-row: 1 / span 4; text-align: left; }
+  table.outlets td:not(.num) { grid-column: 2; }
+}
