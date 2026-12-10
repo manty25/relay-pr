@@ -140,7 +140,7 @@ function ratingsFor(email) {
 }
 
 export function ratingStats() {
-  if (!fs.existsSync(RATINGS())) return { total: 0, relevant: 0, notMyBeat: 0, last30: 0 };
+  if (!fs.existsSync(RATINGS())) return { total: 0, relevant: 0, notMyBeat: 0, last30: 0, claimed: Object.keys(loadPrefs()).length };
   const all = fs.readFileSync(RATINGS(), 'utf8').trim().split('\n').filter(Boolean).map((x) => { try { return JSON.parse(x); } catch { return null; } }).filter(Boolean);
   const last = new Map();
   for (const r of all) last.set(`${r.email}|${r.campaignId}`, r); // a journalist can change their mind
