@@ -10,6 +10,7 @@ import { inboundStatus } from '../distribute/inbound.js';
 import { ttsStatus } from '../distribute/tts.js';
 import { apolloEnabled, apolloCap } from './apollo.js';
 import { currentPlan } from '../plans.js';
+import { listInquiries } from './inquiries.js';
 import * as auth from '../auth.js';
 import { ratingStats } from './jprefs.js';
 
@@ -94,6 +95,8 @@ function attention(db, sys, users) {
   const out = [];
   const add = (level, title, detail, action) => out.push({ level, title, detail, action });
   const R = db.research, J = db.journalists, cov = db.coverage;
+  const fresh = listInquiries().filter((q) => q.status === 'new');
+  if (fresh.length) add('warning', `${fresh.length} new inquir${fresh.length === 1 ? 'y' : 'ies'} from the About page`, `Latest: ${fresh[0].name}${fresh[0].company ? `, ${fresh[0].company}` : ''}.`, { label: 'Read', href: '#/admin/inquiries' });
   for (const i of sys.items) if (i.state === 'critical') add('critical', `${i.name}: not working`, i.detail, { label: 'See System', href: '#/admin/system' });
   if (R.lastRun?.interrupted) add('warning', 'The last research run was interrupted', 'A restart stopped it part-way. The next run picks up where it left off.', { label: 'Run now', op: 'run' });
   else if (R.enabled && R.lastRun && !since(R.lastRun.startedAt, 1.6)) add('warning', 'Daily research hasn’t run in over a day', `Last run ${String(R.lastRun.startedAt).slice(0, 16).replace('T', ' ')} UTC.`, { label: 'Run now', op: 'run' });
@@ -115,5 +118,5 @@ export function adminOverview() {
   const cov = db.coverage;
   const progress = cov.rows.length ? Math.round((cov.rows.reduce((n, r) => n + Math.min(r.us, cov.target) + Math.min(r.eu, cov.target), 0) / (cov.rows.length * cov.target * 2)) * 100) : 0;
   const totals = users.rows.reduce((t, u) => ({ campaigns: t.campaigns + u.campaigns, live: t.live + u.live, pitches30d: t.pitches30d + u.pitches30d, replies30d: t.replies30d + u.replies30d }), users.legacy || { campaigns: 0, live: 0, pitches30d: 0, replies30d: 0 });
-  return { db, journalists: ratingStats(), growth: growth(js), progress, users: { total: users.total, active7d: users.active7d, accounts: users.accounts }, campaigns: totals, attention: attention(db, sys, users), generatedAt: new Date().toISOString() };
+  return { db, journalists: ratingStats(), growth: growth(js), progress, users: { total: users.total, active7d: users.active7d, accounts: users.accounts }, campaigns: totals, attention: attention(db, sys, users), inquiriesNew: listInquiries().filter((q) => q.status === 'new').length, generatedAt: new Date().toISOString() };
 }

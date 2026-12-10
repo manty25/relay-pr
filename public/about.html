@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>About Relay — press coverage without the agency</title>
+<meta name="description" content="Relay turns a sentence about your news into a complete press campaign: the release, a newsroom page, and a pitch written for each reporter who covers your topic.">
+<meta name="color-scheme" content="light dark">
+<link rel="preload" href="/fonts/instrument-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2316140f'/%3E%3Ctext x='8' y='24' font-family='Georgia' font-size='22' fill='%23f6f3ec'%3ER%3C/text%3E%3Ccircle cx='25' cy='22' r='2.5' fill='%23d6401f'/%3E%3C/svg%3E">
+<script>try { const t = localStorage.getItem('relay-theme'); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+</head>
+<body class="aboutpage">
+<header class="aboutbar">
+  <a class="brand" href="/about" aria-label="Relay">Relay<i>.</i></a>
+  <nav aria-label="Site">
+    <a href="/for-journalists">For journalists</a>
+    <a class="btn pri sm" href="/">Sign in</a>
+  </nav>
+</header>
+
+<main class="about">
+  <section class="abouthero">
+    <div class="eyebrow">About Relay</div>
+    <h1 class="hero">Press coverage, <em>without</em> the agency.</h1>
+    <p class="lede">Relay turns a sentence about your news into a complete press campaign: the release, a newsroom page, and a pitch written for each reporter who actually covers your topic. Ready for you to review in minutes, not weeks.</p>
+    <div class="row aboutcta">
+      <a class="btn acc" href="/">Start your first campaign</a>
+      <a class="btn ghost" href="#contact">Ask us a question</a>
+    </div>
+  </section>
+
+  <section class="aboutsec" aria-labelledby="pain">
+    <div class="eyebrow">The problem</div>
+    <h2 id="pain">Getting press is slow, expensive, and mostly ignored.</h2>
+    <div class="aboutcards">
+      <div><h3>Priced for big companies</h3><p>Agencies work on monthly retainers, media databases sell annual seats, and wire services charge per release. For a small team, one announcement can cost more than the news is worth.</p></div>
+      <div><h3>Lists that miss</h3><p>Most pitches go to people who don’t cover the topic, from lists that went stale months ago. Reporters learn to ignore them, and the sender with them.</p></div>
+      <div><h3>Weeks of busywork</h3><p>Writing the release, building the list, reading each reporter’s recent work, timing the embargo, following up. By hand, for every announcement.</p></div>
+    </div>
+  </section>
+
+  <section class="aboutsec" aria-labelledby="how">
+    <div class="eyebrow">How it works</div>
+    <h2 id="how">From one sentence to a campaign.</h2>
+    <ol class="aboutsteps">
+      <li><h3>Tell it your news</h3><p>Type a sentence and add your website, or just talk it through with the voice interview.</p></li>
+      <li><h3>It finds the right reporters</h3><p>Journalists who have written about your topic in the last two years, in the area you choose: your city, your country or worldwide.</p></li>
+      <li><h3>It writes everything</h3><p>The release, a newsroom page, and a pitch for each reporter that connects to their recent articles. Weak fits are held back, not sent.</p></li>
+      <li><h3>You approve, it sends</h3><p>From your own address, timed for each reporter. Replies and coverage are tracked in one place.</p></li>
+    </ol>
+  </section>
+
+  <section class="aboutsec" aria-labelledby="promise">
+    <div class="eyebrow">Our promise</div>
+    <h2 id="promise">What you can hold us to.</h2>
+    <ul class="aboutpromise">
+      <li><h3>Relevance over volume</h3><p>Every reporter we suggest has recently covered your topic. Ten pitches that get read beat a hundred that don’t.</p></li>
+      <li><h3>Nothing goes out without you</h3><p>You see, and can edit, every word before anything is sent.</p></li>
+      <li><h3>Straight with journalists</h3><p>Every pitch says it was sent with Relay. Reporters can tell us what they cover, or ask not to be pitched, and that applies to every sender. <a href="/charter">Read our charter</a>.</p></li>
+      <li><h3>Your work stays yours</h3><p>Your campaigns and contact lists are private to your account. We don’t sell or share them.</p></li>
+    </ul>
+  </section>
+
+  <section class="aboutsec aboutcontact" id="contact" aria-labelledby="contact-h">
+    <div>
+      <div class="eyebrow">Get in touch</div>
+      <h2 id="contact-h">Questions? Ask us.</h2>
+      <p class="muted">A question before you start, a demo for your team, or an idea for working together: we read every message and reply by email.</p>
+      <p class="small muted">Journalist? <a href="/for-journalists">Set what you want to be pitched</a> instead.</p>
+    </div>
+    <form id="inquiry" class="stack" novalidate>
+      <div class="fields2">
+        <label class="f">Your name <input name="name" type="text" autocomplete="name" required maxlength="80"></label>
+        <label class="f">Work email <input name="email" type="email" autocomplete="email" required maxlength="160" placeholder="you@company.com"></label>
+      </div>
+      <div class="fields2">
+        <label class="f"><span>Company <span class="opt">· optional</span></span> <input name="company" type="text" autocomplete="organization" maxlength="100"></label>
+        <label class="f">What’s it about?
+          <select name="topic">
+            <option value="start">Getting started</option>
+            <option value="pricing">Plans and pricing</option>
+            <option value="team">Using Relay for a team or agency</option>
+            <option value="partner">Partnership</option>
+            <option value="press">Press</option>
+            <option value="journalist">I’m a journalist</option>
+            <option value="other">Something else</option>
+          </select>
+        </label>
+      </div>
+      <label class="f">Message <textarea name="message" rows="5" required maxlength="4000" placeholder="What would you like to know?"></textarea></label>
+      <label class="hp" aria-hidden="true">Website <input name="website" type="text" tabindex="-1" autocomplete="off"></label>
+      <div class="row" style="gap:14px;align-items:center">
+        <button class="btn pri" type="submit">Send message</button>
+        <span id="inqmsg" class="small" role="status" aria-live="polite"></span>
+      </div>
+    </form>
+  </section>
+</main>
+
+<footer class="aboutfoot">
+  <span>Relay</span>
+  <a href="/">Sign in</a>
+  <a href="/for-journalists">For journalists</a>
+  <a href="/charter">Charter</a>
+</footer>
+
+<script type="module">
+const f = document.getElementById('inquiry'), msg = document.getElementById('inqmsg');
+f.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(f));
+  const missing = !data.name.trim() ? 'name' : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim()) ? 'email' : data.message.trim().length < 10 ? 'message' : '';
+  if (missing) {
+    msg.className = 'small i-err';
+    msg.textContent = { name: 'Please add your name.', email: 'Please add an email address we can reply to.', message: 'Please tell us a little more (a sentence or two).' }[missing];
+    f.elements[missing].focus();
+    return;
+  }
+  const btn = f.querySelector('button[type=submit]');
+  btn.disabled = true; msg.className = 'small muted'; msg.textContent = 'Sending…';
+  try {
+    const r = await fetch('/about/inquiry', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Something went wrong. Please try again.');
+    f.replaceChildren(Object.assign(document.createElement('div'), { className: 'sent', innerHTML: '<h3>Thanks, message received.</h3><p class="muted">We’ll reply to <strong></strong> by email.</p>' }));
+    f.querySelector('strong').textContent = data.email.trim();
+  } catch (err) {
+    msg.className = 'small i-err'; msg.textContent = err.message; btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>

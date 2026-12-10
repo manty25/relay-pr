@@ -233,6 +233,17 @@ On shared journalists, users can **Hide** someone for themselves; only the admin
 from before accounts existed move to that account the first time they sign in. More admins can be listed in
 `RELAY_ADMIN_EMAILS`. Admins get an **Admin** tab, and their Journalists tab is the same as everyone else's.
 
+### About page and inquiries
+
+`/about` is a public page for new visitors: the problem Relay solves, how it works, what we promise, and a form
+to ask a question. The sign-in page and the account menu link to it.
+
+Inquiries are kept in Admin → **Inquiries** (new ones are also flagged on the Overview), where you can reply by
+email and mark them handled. With an email service connected, each one is also emailed to `RELAY_INQUIRY_TO`
+(or the administrator), with reply-to set to the visitor so you can answer straight from your inbox. A hidden
+field stops simple bots, and each visitor can send at most 5 messages an hour. Relay doesn't email the visitor
+automatically, so the form can't be used to send mail to someone else's address.
+
 ### The Admin tab
 
 Five sections; press 1–5 to switch.

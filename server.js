@@ -32,6 +32,7 @@ import { apolloEnabled, apolloCap } from './src/engine/apollo.js';
 import { listPeople, allTags, peopleStats, tagPeople, removePerson, personById, personKeyOf, fitFor, colleaguesOf, editContact } from './src/engine/people.js';
 import { findReportersAt, startInboxUpgrade, inboxJobStatus } from './src/engine/staff.js';
 import { greeting as greetingFor } from './src/engine/inbox.js';
+import { addInquiry, listInquiries, setInquiryStatus, inquiryText, TOPICS as INQUIRY_TOPICS } from './src/engine/inquiries.js';
 import { rolesAllowed, previewBrief, websiteSuggestions } from './src/engine/campaign.js';
 import { ensureOutletProfile, ensureRecentArticles, articlesFor, outletProfile, startArticleBackfill, backfillStatus, needsArticles } from './src/engine/profiles.js';
 import { allPeople } from './src/engine/people.js';
@@ -92,6 +93,25 @@ function whoIs(req) {
   if (u) return { user: u, ok: true };
   if (basicOk(req)) return { user: auth.userById(auth.ownerId()), ok: true, operator: true };
   return { user: null, ok: false };
+}
+
+// About page (public): what Relay is for, and an inquiry form that reaches the owner.
+const inquiryTimes = new Map();
+async function aboutRoutes(req, res, parts) {
+  const m = req.method;
+  if (!parts[2] && m === 'GET') return serveFile(res, PUBLIC, 'about.html'), true;
+  if (parts[2] !== 'inquiry' || m !== 'POST') return false;
+  const body = await readBody(req);
+  if (body.website) return send(res, 200, { sent: true }), true; // a field people can't see: only bots fill it
+  const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
+  const recent = (inquiryTimes.get(ip) || []).filter((t) => Date.now() - t < 3600000);
+  if (recent.length >= 5) return send(res, 429, { error: 'Too many messages from here. Try again in an hour, or email us.' }), true;
+  let q;
+  try { q = addInquiry(body, { ip }); } catch (e) { return send(res, e.status || 400, { error: e.message }), true; }
+  inquiryTimes.set(ip, [...recent, Date.now()]);
+  const to = auth.inquiryInbox();
+  if (to && auth.emailConfigured()) auth.sendMail({ to, subject: `Relay inquiry: ${INQUIRY_TOPICS[q.topic]} — ${q.name}`, text: inquiryText(q), replyTo: q.email }).catch((e) => console.error('inquiry email', e.message));
+  return send(res, 200, { sent: true }), true;
 }
 
 // Journalists' side (public, no account): their page from a pitch link, one-click ratings, preferences that bind
@@ -285,6 +305,12 @@ async function api(req, res, parts, url) {
     if (b === 'research') return send(res, 200, researchOverview());
     if (b === 'system') return send(res, 200, systemOverview());
     if (b === 'database.csv') return send(res, 200, directoryCsv(searchDirectory({ limit: Infinity }).rows), TYPES['.csv']);
+    if (b === 'inquiries') return send(res, 200, { rows: listInquiries(), topics: INQUIRY_TOPICS, inbox: auth.inquiryInbox(), emailOn: auth.emailConfigured() });
+  }
+  if (a === 'admin' && m === 'POST' && b === 'inquiries') {
+    const body = await readBody(req);
+    const q = setInquiryStatus(String(body.id || ''), body.status);
+    return send(res, q ? 200 : 404, q || { error: 'Inquiry not found' });
   }
   if (a === 'harvest') {
     if (m === 'GET' && !b) {
@@ -503,6 +529,7 @@ export function createServer() {
       if (url.pathname === '/healthz') { const mu = process.memoryUsage(); return send(res, 200, { ok: true, memoryMb: Math.round(mu.rss / 1e6), heapMb: Math.round(mu.heapUsed / 1e6), upSeconds: Math.round(process.uptime()) }); } // public, for the host's health checks
       if (parts[1] === 'login' || parts[1] === 'auth') { if (await authRoutes(req, res, url)) return; }
       if (['j', 'for-journalists', 'charter'].includes(parts[1])) { if (await journalistRoutes(req, res, url, parts)) return; }
+      if (parts[1] === 'about') { if (await aboutRoutes(req, res, parts)) return; }
       const who = whoIs(req);
       if (!who.ok) {
         if (parts[1] === 'api') return send(res, 401, { error: 'Please sign in.', signIn: '/login' });
@@ -535,14 +562,14 @@ function setupSignInEmail(local = false) {
     if (!auth.authRequired() || local) auth.setMailer(async ({ to, subject, text }) => console.log(`\n[sign-in email to ${to}] ${subject}\n${text}\n`));
     return;
   }
-  auth.setMailer(async ({ to, subject, text }) => {
+  auth.setMailer(async ({ to, subject, text, replyTo }) => {
     if (!from) {
       const c = await checkEmailConnection().catch(() => ({}));
       const d = (c.domains || []).find((x) => x.status === 'verified');
       if (!d) throw Object.assign(new Error('Email sign-in needs a verified sending domain (or RELAY_AUTH_FROM).'), { status: 503 });
       from = `Relay <sign-in@${d.name}>`;
     }
-    await deliver(provider, { from, to, subject, text });
+    await deliver(provider, { from, to, subject, text, replyTo });
   });
 }
 

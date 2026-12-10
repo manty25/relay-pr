@@ -46,6 +46,8 @@ export function isAdmin(user) {
   return user.id === meta().ownerId || admins.includes(user.email) || (ownerEmail() && user.email === ownerEmail());
 }
 export const ownerId = () => meta().ownerId || null;
+// Where inquiries from the About page go: RELAY_INQUIRY_TO, else the owner.
+export const inquiryInbox = () => normEmail(process.env.RELAY_INQUIRY_TO) || ownerEmail() || loadUsers().find((u) => u.id === meta().ownerId)?.email || '';
 
 export function findOrCreateUser({ email, name = '', picture = '', googleSub = '' }) {
   email = normEmail(email);

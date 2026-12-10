@@ -529,3 +529,56 @@ details.dbstatus > summary { font-weight: 500; }
 .editwho { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; align-items: end; }
 .editwho .row { grid-column: 1 / -1; }
 @media (max-width: 520px) { .editwho { grid-template-columns: 1fr; } }
+
+/* About page (public) */
+.aboutpage { min-height: 100vh; }
+.aboutbar { width: min(1040px, calc(100% - 32px)); margin: 0 auto; padding: 22px 0; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.aboutbar .brand, .aboutfoot span { font-family: var(--serif); font-size: 28px; color: var(--ink); text-decoration: none; }
+.aboutbar .brand i { color: var(--acc); font-style: normal; }
+.aboutbar nav { display: flex; align-items: center; gap: 18px; font-size: 14px; }
+.aboutbar nav a:not(.btn) { color: var(--ink2); }
+.about { width: min(1040px, calc(100% - 32px)); margin: 0 auto; }
+.abouthero { padding: 8vh 0 6vh; border-bottom: 1px solid var(--ink); }
+.abouthero .hero { font-size: clamp(44px, 8vw, 92px); max-width: 17ch; margin: 14px 0 20px; }
+.abouthero .lede { font-size: clamp(17px, 2vw, 20px); color: var(--ink2); max-width: 60ch; margin: 0 0 28px; }
+.aboutcta { gap: 12px; flex-wrap: wrap; }
+.aboutsec { padding: 56px 0; border-bottom: 1px solid var(--rule); }
+.aboutsec h2 { font-family: var(--serif); font-weight: 400; font-size: clamp(30px, 4vw, 44px); line-height: 1.08; letter-spacing: -.01em; margin: 10px 0 28px; max-width: 22ch; }
+.aboutsec h3 { font-family: var(--serif); font-weight: 400; font-size: 23px; line-height: 1.15; margin: 0 0 8px; }
+.aboutsec p { margin: 0; color: var(--ink2); }
+.aboutcards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; }
+.aboutcards > div { border-top: 2px solid var(--acc); padding-top: 16px; }
+.aboutsteps { list-style: none; counter-reset: step; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px; }
+.aboutsteps li { counter-increment: step; }
+.aboutsteps li::before { content: counter(step); display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--ink); font: 500 14px var(--sans); margin-bottom: 14px; }
+.aboutpromise { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 40px; }
+.aboutpromise li { padding: 18px 0; border-top: 1px solid var(--rule); }
+.aboutpromise li:nth-child(-n+2) { border-top: 0; padding-top: 0; }
+.aboutcontact { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 48px; border-bottom: 0; }
+.aboutcontact h2 { margin-bottom: 14px; }
+.aboutcontact .muted + .small { margin-top: 14px; }
+.fields2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+label.f .opt { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.aboutcontact .sent { padding: 22px; border: 1px solid var(--rule2); border-radius: 10px; background: var(--card); }
+.aboutfoot { width: min(1040px, calc(100% - 32px)); margin: 0 auto; padding: 28px 0 40px; border-top: 1px solid var(--ink); display: flex; gap: 22px; align-items: baseline; flex-wrap: wrap; font-size: 14px; }
+.aboutfoot span { font-size: 22px; margin-right: auto; }
+.aboutfoot a { color: var(--ink2); }
+@media (max-width: 860px) {
+  .aboutsteps { grid-template-columns: 1fr 1fr; }
+  .aboutcontact { grid-template-columns: 1fr; gap: 24px; }
+}
+@media (max-width: 640px) {
+  .aboutcards, .aboutsteps, .aboutpromise, .fields2 { grid-template-columns: 1fr; }
+  .aboutpromise li:nth-child(2) { border-top: 1px solid var(--rule); padding-top: 18px; }
+  .aboutsec { padding: 40px 0; }
+  .aboutbar nav a:not(.btn) { display: none; }
+}
+
+/* Admin: inquiries */
+.tabs .count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--acc); color: var(--on-acc); font-size: 11px; font-weight: 600; margin-left: 6px; }
+.inq { border: 1px solid var(--rule2); border-radius: 10px; padding: 16px 18px; background: var(--card); }
+.inq.isnew { border-color: var(--acc); }
+.inqmsg { white-space: pre-wrap; margin: 12px 0; color: var(--ink2); max-width: 75ch; }
+.about .i-err { color: var(--err); }
+.loginabout { margin-top: 36px; padding-top: 18px; border-top: 1px solid var(--rule); }

@@ -45,5 +45,7 @@ services:
         sync: false
       - key: RELAY_OWNER_EMAIL      # the administrator's email (else the first account)
         sync: false
+      - key: RELAY_INQUIRY_TO       # where About-page inquiries are emailed (else the administrator)
+        sync: false
       - key: RELAY_ALLOWED_EMAILS   # optional: limit sign-ups, e.g. "@yourcompany.com, someone@else.com"
         sync: false

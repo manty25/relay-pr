@@ -1256,7 +1256,7 @@ function renderRadarSetup(r) {
 
 // The Admin tab: the shared journalist database, the daily research that fills it, users and system health.
 // Sections: Overview (what needs attention + numbers + growth), Research, Coverage, Users, System.
-const ADMIN_TABS = [['overview', 'Overview'], ['research', 'Research'], ['coverage', 'Coverage'], ['users', 'Users'], ['system', 'System']];
+const ADMIN_TABS = [['overview', 'Overview'], ['research', 'Research'], ['coverage', 'Coverage'], ['users', 'Users'], ['inquiries', 'Inquiries'], ['system', 'System']];
 const STATE_LABEL = { ok: ['Working', 'ok', '✓'], off: ['Off', '', '–'], info: ['Info', '', 'i'], warning: ['Needs attention', 'warn', '!'], critical: ['Not working', 'err', '✕'] };
 let adminTimer = null;
 
@@ -1279,9 +1279,9 @@ async function viewAdmin(sub = 'overview') {
         h('a', { class: 'btn ghost sm', href: '/api/admin/database.csv', download: 'relay-journalists.csv' }, 'Export database'),
         h('button', { class: 'btn pri sm', id: 'admin-run', type: 'button', disabled: running, onclick: (e) => runNow(e.currentTarget) },
           running ? `Researching… ${R.running.done || 0}/${R.running.of || '…'}` : 'Run research now'))),
-    h('nav', { class: 'tabs', 'aria-label': 'Admin sections' }, ...ADMIN_TABS.map(([k, l], i) => h('a', { href: `#/admin/${k}`, 'aria-current': k === sub ? 'page' : null }, l, kbd(String(i + 1))))),
+    h('nav', { class: 'tabs', 'aria-label': 'Admin sections' }, ...ADMIN_TABS.map(([k, l], i) => h('a', { href: `#/admin/${k}`, 'aria-current': k === sub ? 'page' : null }, l, k === 'inquiries' && ov.inquiriesNew ? h('span', { class: 'count', 'aria-label': `${ov.inquiriesNew} new` }, String(ov.inquiriesNew)) : null, kbd(String(i + 1))))),
     body);
-  const section = { overview: adminOverviewView, research: adminResearchView, coverage: adminCoverageView, users: adminUsersView, system: adminSystemView }[sub];
+  const section = { overview: adminOverviewView, research: adminResearchView, coverage: adminCoverageView, users: adminUsersView, inquiries: adminInquiriesView, system: adminSystemView }[sub];
   body.append(await section(ov, runNow));
   // While research runs, keep the page current.
   if (running) adminTimer = setTimeout(() => { if (state.view === 'admin' && !document.querySelector('.admin input:focus')) viewAdmin(sub); }, 4000);
@@ -1448,6 +1448,25 @@ async function adminUsersView() {
         h('td', {}, r.signIn), h('td', { class: 'muted' }, fmt.rel(r.createdAt)), h('td', {}, fmt.rel(r.lastLoginAt)),
         h('td', { class: 'num' }, n0(r.campaigns)), h('td', { class: 'num' }, n0(r.live)), h('td', { class: 'num' }, `${n0(r.pitches30d)}${r.replies30d ? ` · ${n0(r.replies30d)} replies` : ''}`),
         h('td', {}, r.admin ? badge('Admin', 'ok') : null)))))));
+}
+
+// Messages from the public About page.
+async function adminInquiriesView() {
+  const d = await api('admin/inquiries');
+  const fresh = d.rows.filter((q) => q.status === 'new').length;
+  const set = async (q, status) => { await api('admin/inquiries', { method: 'POST', body: { id: q.id, status } }); toast(status === 'done' ? 'Marked handled' : 'Marked as new'); viewAdmin('inquiries'); };
+  const mailto = (q) => `mailto:${q.email}?subject=${encodeURIComponent('Re: your message to Relay')}&body=${encodeURIComponent(`Hi ${q.name.split(' ')[0]},\n\n\n\n> ${q.message.split('\n').join('\n> ')}`)}`;
+  return h('div', { class: 'stack', style: 'gap:14px' },
+    h('p', { class: 'muted', style: 'margin:0' }, d.rows.length ? `${fresh} new · ${d.rows.length} in total. ` : 'No inquiries yet. ', 'They come from the form on the ', h('a', { href: '/about', target: '_blank', rel: 'noopener' }, 'About page'), '. ',
+      d.inbox && d.emailOn ? `Each one is also emailed to ${d.inbox}: reply to that email to answer.` : 'To get them by email too, connect an email service and set RELAY_INQUIRY_TO (or RELAY_OWNER_EMAIL).'),
+    ...d.rows.map((q) => h('article', { class: `inq${q.status === 'new' ? ' isnew' : ''}` },
+      h('div', { class: 'spread', style: 'gap:10px;align-items:baseline' },
+        h('div', {}, h('strong', {}, q.name), q.company ? h('span', { class: 'muted' }, ` · ${q.company}`) : null, ' · ', h('a', { href: mailto(q) }, q.email)),
+        h('span', { class: 'small muted' }, fmt.rel(q.at))),
+      h('div', { class: 'src', style: 'margin-top:6px' }, badge(d.topics[q.topic] || q.topic), q.status === 'new' ? badge('New', 'warn') : badge('Handled', 'ok')),
+      h('p', { class: 'inqmsg' }, q.message),
+      h('div', { class: 'row', style: 'gap:8px' }, h('a', { class: 'btn ghost sm', href: mailto(q) }, 'Reply by email'),
+        h('button', { class: 'btn ghost sm', type: 'button', onclick: () => set(q, q.status === 'new' ? 'done' : 'new') }, q.status === 'new' ? 'Mark handled' : 'Mark as new')))));
 }
 
 async function adminSystemView() {
@@ -1712,7 +1731,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'a' && state.campaign && !state.campaign.jobs?.length) { e.preventDefault(); openAddJournalists(state.campaign); }
   else if (e.key === '/' && state.view === 'new') { e.preventDefault(); $('#news')?.focus(); }
   else if (/^[1-5]$/.test(e.key) && state.campaign) { location.hash = `#/c/${state.campaign.id}/${TABS[Number(e.key) - 1][0]}`; }
-  else if (/^[1-5]$/.test(e.key) && state.view === 'admin') { location.hash = `#/admin/${ADMIN_TABS[Number(e.key) - 1][0]}`; }
+  else if (/^[1-6]$/.test(e.key) && state.view === 'admin') { location.hash = `#/admin/${ADMIN_TABS[Number(e.key) - 1][0]}`; }
 });
 $('#palette-btn').addEventListener('click', openPalette);
 
@@ -1741,6 +1760,7 @@ async function loadMe() {
   const initial = (u.name || u.email).trim()[0].toUpperCase();
   const menu = h('div', { class: 'acctmenu', hidden: true, role: 'menu' },
     h('div', { class: 'small' }, h('strong', {}, u.name || u.email), u.name ? h('div', { class: 'muted' }, u.email) : null, state.me.admin ? h('div', { class: 'muted' }, 'Administrator') : null),
+    h('a', { class: 'link', href: '/about', role: 'menuitem' }, 'About Relay'),
     h('button', { class: 'link', type: 'button', role: 'menuitem', onclick: async () => { await fetch('/auth/logout', { method: 'POST' }); location.href = '/login'; } }, 'Sign out'));
   const btn = h('button', { class: 'acct', type: 'button', 'aria-label': `Account: ${u.email}`, 'aria-haspopup': 'menu', onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; } },
     u.picture ? h('img', { src: u.picture, alt: '', referrerpolicy: 'no-referrer' }) : initial);
