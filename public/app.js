@@ -1149,7 +1149,7 @@ async function viewOutlets() {
   const zone = params.get('zone') === 'eu' ? 'eu' : 'us';
   const sector = params.get('sector') || (sectors.find((x) => x[zone]) || sectors[0])?.id;
   const d = sector ? await api(`mediamap?${new URLSearchParams({ sector, zone })}`) : { outlets: [] };
-  const go = (k, v) => { const p = new URLSearchParams(params); p.set(k, v); if (k === 'zone' && !p.get('sector')) p.set('sector', sector); location.hash = `#/outlets?${p}`; };
+  const go = (k, v) => { const p = new URLSearchParams(params); p.set(k, v); p.delete('country'); if (k === 'zone' && !p.get('sector')) p.set('sector', sector); location.hash = `#/outlets?${p}`; };
 
   const sectorSel = h('select', { 'aria-label': 'Sector', onchange: (e) => go('sector', e.target.value) },
     ...sectors.map((x) => h('option', { value: x.id, selected: x.id === sector }, `${x.label}${x[zone] ? ` (${x[zone]})` : ''}`)));
@@ -1158,7 +1158,12 @@ async function viewOutlets() {
   const decide = (o, decision) => api('admin/mediamap/decide', { method: 'POST', body: { sector, zone, domain: o.domain, decision } }).then(() => { toast(decision === 'hidden' ? `${o.name} hidden from users` : decision === 'reset' ? 'Back to what the evidence says' : `${o.name} shown to users`); viewOutlets(); });
 
   const label = sectors.find((x) => x.id === sector)?.label || '';
-  const rows = d.outlets || [];
+  // EU lists span many markets: narrow them to one country (ranks stay EU-wide).
+  const countries = zone === 'eu' ? [...new Set((d.outlets || []).map((o) => o.country).filter(Boolean))].sort() : [];
+  const country = countries.includes(params.get('country')) ? params.get('country') : '';
+  const rows = (d.outlets || []).filter((o) => !country || o.country === country);
+  const countrySel = countries.length > 1 ? h('select', { 'aria-label': 'Country', onchange: (e) => { const p = new URLSearchParams(params); p.set('sector', sector); p.set('zone', zone); if (e.target.value) p.set('country', e.target.value); else p.delete('country'); location.hash = `#/outlets?${p}`; } },
+    h('option', { value: '' }, 'All EU countries'), ...countries.map((c) => h('option', { value: c, selected: c === country }, `${c} (${d.outlets.filter((o) => o.country === c).length})`))) : null;
   const people = (o) => o.onSector ? `${o.onSector} on ${label.toLowerCase()}` : o.journalists ? `${o.journalists} known, none on this sector yet` : 'None known yet';
   const table = rows.length ? h('div', { class: 'tablewrap', style: 'margin-top:14px' }, h('table', { class: 'outlets' },
     h('thead', {}, h('tr', {}, h('th', { class: 'num' }, '#'), h('th', {}, 'Outlet'), h('th', {}, 'Why it matters'), h('th', {}, 'Journalists'), h('th', {}, ''))),
@@ -1199,7 +1204,7 @@ async function viewOutlets() {
     h('div', { class: 'mast' }, h('div', {}, h('div', { class: 'eyebrow' }, 'Your media database'), h('h1', {}, 'Journalists'))),
     dbSwitch('outlets'),
     h('p', { class: 'muted lede2', style: 'margin-top:0' }, 'The publications that matter most in each sector: national and business titles, trade press and specialist sites. Each one is checked against what it actually published on the sector in the past year. Reporters at these outlets rank higher when your story is in their sector.'),
-    h('div', { class: 'row', style: 'gap:12px;margin:18px 0 6px;align-items:center;flex-wrap:wrap' }, h('div', { style: 'width:300px;max-width:100%' }, sectorSel), zoneChips),
+    h('div', { class: 'row', style: 'gap:12px;margin:18px 0 6px;align-items:center;flex-wrap:wrap' }, h('div', { style: 'width:300px;max-width:100%' }, sectorSel), zoneChips, countrySel ? h('div', { style: 'width:220px;max-width:100%' }, countrySel) : null),
     adminBox,
     table || h('div', { class: 'empty' }, h('h2', {}, sectors.some((x) => x.updatedAt) ? `No ${zone === 'eu' ? 'EU' : 'US'} outlets for ${label} yet` : 'Outlets are being mapped'),
       h('p', {}, 'Relay maps a few sectors every night and checks each outlet against its recent coverage. This sector will appear soon.')),

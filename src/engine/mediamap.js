@@ -22,7 +22,8 @@ const FILE = () => globalFile('directory/mediamap.json');
 const saveMediaMap = (m) => writeJson(FILE(), m);
 const DAY = 86400000;
 const WINDOW = 365;
-const KEEP = 25;
+// Outlets kept per list: the EU spans many markets, so it keeps more.
+const KEEP = { us: 35, eu: 50 };
 const recent = (d) => d && (Date.now() - new Date(d).getTime()) / DAY <= WINDOW;
 export const cleanDomain = (d) => String(d || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[/?#].*$/, '');
 
@@ -128,7 +129,7 @@ export async function mapSector(cat, zone, { propose, review, fetchImpl, pause =
     return { domain: c.domain, name: c.name || seed?.name || c.domain, type: c.type || seed?.type || '', country: c.country || (zone === 'us' ? 'United States' : countryOf(c.domain)), why: c.why,
       claudeRank: c.claudeRank, importance: c.importance || 0, articles: c.articles, sample: c.sample, score, status: confirmed ? 'confirmed' : 'proposed', source: [c.claudeRank ? 'claude' : '', c.articles ? 'news' : '', c.reviewed ? 'reviewed' : ''].filter(Boolean) };
   }).sort((a, b) => (b.status === 'confirmed') - (a.status === 'confirmed') || b.score - a.score);
-  return ranked.slice(0, KEEP + 10);
+  return ranked.slice(0, KEEP[zone]);
 }
 
 // Without Claude's review, a news-only outlet needs a clear region signal: a country domain or Relay's catalogue.

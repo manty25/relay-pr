@@ -285,7 +285,8 @@ sector, and how many journalists Relay knows there.
 
 An outlet is **confirmed**, and shown to users, only when it has recent stories on the sector. Without Claude, only
 outlets with a clear country signal and steady coverage are kept. Ranking combines coverage (log scale), Claude's
-order or importance rating, and Relay's catalogue tier. The map is stored in `directory/mediamap.json`.
+order or importance rating, and Relay's catalogue tier. US lists keep up to 35 outlets and EU lists up to 50; an
+EU list can be narrowed to one country. The map is stored in `directory/mediamap.json`.
 
 **Every night**, after the daily research, Relay:
 - refreshes the 5 sectors mapped longest ago (`RELAY_MEDIAMAP_DAILY`), so each sector is renewed about weekly;
