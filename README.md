@@ -210,14 +210,29 @@ On shared journalists, users can **Hide** someone for themselves; only the admin
 
 **The administrator** is `RELAY_OWNER_EMAIL`, or else the first account created. The campaigns and contact list
 from before accounts existed move to that account the first time they sign in. More admins can be listed in
-`RELAY_ADMIN_EMAILS`. The administrator sees **Database status** on the Journalists page:
-- size and growth;
-- addresses and how they were found;
-- verified journalists by region;
-- records needing a re-check;
-- the daily research schedule and category coverage, with Run now and category controls.
+`RELAY_ADMIN_EMAILS`. Admins get an **Admin** tab, and their Journalists tab is the same as everyone else's.
 
-Users never see where addresses came from.
+### The Admin tab
+
+Five sections; press 1–5 to switch.
+
+- **Overview.** **Needs attention** lists what's broken or behind, most serious first, each with a one-click
+  action. Examples: a connection that isn't working, research that hasn't run in a day, the categories furthest
+  from target. Below that are headline numbers (journalists, with an address, verified, coverage toward the goal,
+  users, campaigns, pitches sent and replies in 30 days, do-not-contact), new journalists per day for the last 30
+  days (hover for each day, or open it as a table) and the research schedule.
+- **Research.** The schedule and **Run now** with live progress, plus the run history. Click a run to see its
+  log for each category: outlets, reporters, addresses found, evidence, notes.
+- **Coverage.** Every category's verified US and EU count against the goal. Filter by All, Behind or Done, sort
+  by biggest gap, A–Z or most verified, and search. **Edit** a category's name and search phrases in place,
+  **Remove** one, or **Add** a new one with its phrases. Click a count to see those journalists.
+- **Users.** Every account: sign-in method, joined, last active, campaigns, live campaigns, and pitches and
+  replies in 30 days.
+- **System.** Every connection with its status (Working, Off, Needs attention, Not working), what it means, and
+  the exact Render settings that control it. Use **Check connection** to see your email domains. Server memory
+  and uptime are shown too.
+
+**Export database** downloads the whole journalist database as CSV. Users never see where addresses came from.
 
 **Limiting sign-ups.** Set `RELAY_ALLOWED_EMAILS` to a comma-separated list of addresses and/or `@domains`.
 

@@ -30,6 +30,7 @@ export const googleConfigured = () => Boolean(process.env.GOOGLE_CLIENT_ID && pr
 const loadUsers = () => readJson(FILE('users.json'), []);
 const saveUsers = (u) => writeJson(FILE('users.json'), u);
 export const userById = (id) => loadUsers().find((u) => u.id === id) || null;
+export const listUsers = () => loadUsers();
 const meta = () => readJson(FILE('meta.json'), {});
 
 // Who may sign up: everyone, unless RELAY_ALLOWED_EMAILS lists addresses and/or @domains.

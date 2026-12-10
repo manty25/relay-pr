@@ -837,8 +837,8 @@ async function viewJournalists() {
   knowledge ||= await api('knowledge').catch(() => ({ topics: [] }));
   const params = new URLSearchParams(location.hash.split('?')[1] || '');
   const show = params.get('show') || 'active';
-  const [data, plan, campaigns, arts, db] = await Promise.all([api(`people?${params}`), api('plan'), loadList(), api('people/articles').catch(() => null), isAdmin() ? api('admin/database').catch(() => null) : null]);
-  const hv = db ? { coverage: db.coverage, running: db.research.running } : null;
+  const [data, plan, campaigns, arts, db] = await Promise.all([api(`people?${params}`), api('plan'), loadList(), api('people/articles').catch(() => null), null]);
+  const hv = db ? { coverage: db.coverage } : null; // category names come from the Admin tab's data when linked from there
   const pro = plan.current === 'pro';
   const sel = new Set();
   const setParam = (k, v) => { const p = new URLSearchParams(params); if (v) p.set(k, v); else p.delete(k); location.hash = `#/journalists?${p}`; };
@@ -882,45 +882,6 @@ async function viewJournalists() {
   const ZONE = { us: 'US', eu: 'EU' };
 
   const fig = (c, n, d) => h('div', { class: 'fig' }, h('div', { class: 'c' }, c), h('div', { class: 'n' }, fmt.n(n)), d ? h('div', { class: 'd' }, d) : null);
-  // Admin only: the state of the shared journalist database and the daily research that fills it.
-  const research = db ? (() => {
-    const J = db.journalists, R = db.research, cov = db.coverage, goal = cov.target;
-    const cell = (r, z) => {
-      const n = r[z], pct = Math.min(100, Math.round((n / goal) * 100));
-      return h('td', {}, h('a', { href: `#/journalists?zone=${z}&verified=${encodeURIComponent(r.id)}`, class: 'covcell', title: `Show the ${n} verified ${ZONE[z]} journalists for ${r.label}` },
-        h('span', { class: `covn${n >= goal ? ' i-ok' : ''}` }, `${n}`, h('span', { class: 'muted' }, ` / ${goal}`)),
-        h('span', { class: 'covbar', 'aria-hidden': 'true' }, h('span', { style: `width:${pct}%` }))),
-        r[`${z}Candidates`] ? h('div', { class: 'small muted' }, `+${r[`${z}Candidates`]} not yet verified`) : null);
-    };
-    const addInput = h('input', { type: 'text', placeholder: 'Add a category, e.g. Veterinary care', 'aria-label': 'New research category' });
-    const addCat = async () => { if (!addInput.value.trim()) return addInput.focus(); await api('harvest/categories', { method: 'POST', body: { add: { label: addInput.value.trim() } } }); toast(`Added ${addInput.value.trim()} — the next daily run researches it`); viewJournalists(); };
-    addInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') addCat(); });
-    const last = R.lastRun;
-    const runLine = R.running ? `Researching now${R.running.of ? ` — ${R.running.done || 0} of ${R.running.of} searches done` : ''}…`
-      : R.enabled ? `Runs daily at ${String(R.hourUtc).padStart(2, '0')}:00 UTC · next ${fmt.dt(R.nextRunAt)}` : 'Daily runs are off on this server. You can still run one now.';
-    const n = (x) => fmt.n(x || 0);
-    return h('details', { class: 'more dbstatus', open: params.get('verified') ? null : true },
-      h('summary', {}, 'Database status', h('span', { class: 'muted small' }, ` — admin only · ${n(J.total)} journalists, ${n(J.withAddress)} with an address, ${n(J.verifiedForACategory)} verified`)),
-      h('div', { class: 'dbbody' },
-        h('div', { class: 'statrow dbstats' },
-          fig('In the database', J.total, `+${n(J.added7d)} this week · +${n(J.added30d)} in 30 days`),
-          fig('With an address', J.withAddress, `${n(J.addressFoundBy.published)} published · ${n(J.addressFoundBy.emailService)} via ${db.emailService.name}`),
-          fig('Verified', J.verifiedForACategory, `recent article on a category · US ${n(J.byRegion.us)} · EU ${n(J.byRegion.eu)}`),
-          fig('Need re-checking', J.needRecheck, `address checked over 12 months ago · ${n(db.doNotContact)} do not contact`)),
-        h('p', { class: 'small muted' }, `Address discovery runs in the background and isn’t shown to users. Last 30 days: ${n(J.addressesFound30d.published)} found on outlets’ own pages, ${n(J.addressesFound30d.emailService)} from ${db.emailService.name}${db.emailService.connected ? '' : ' (not connected)'}. ${n(J.withSocialProfiles)} journalists have social profiles; ${n(db.outlets.total)} outlets on record.`),
-        h('div', { class: 'spread dbrun' },
-          h('div', {}, h('div', { class: 't' }, 'Daily research'), h('div', { class: 'small muted' }, runLine, last ? ` · last run ${fmt.rel(last.startedAt)}${last.interrupted ? ' (interrupted by a restart)' : `: +${last.verifiedGained} verified`}` : '', ` · +${n(R.gained7d)} verified this week · ${cov.complete} of ${cov.rows.length} categories at ${goal} US + ${goal} EU`)),
-          h('div', { class: 'row', style: 'gap:8px' },
-            h('div', { style: 'width:240px' }, addInput), h('button', { class: 'btn ghost sm', type: 'button', onclick: addCat }, 'Add'),
-            h('button', { class: 'btn sm', type: 'button', disabled: Boolean(R.running), onclick: (e) => busy(e.currentTarget, 'Starting…', () => api('harvest/run', { method: 'POST', body: {} })).then(() => { toast('Research started — this page updates as it goes'); setTimeout(viewJournalists, 1500); }) }, R.running ? 'Running…' : 'Run now'))),
-        h('div', { class: 'tablewrap' }, h('table', { class: 'covtable' },
-          h('thead', {}, h('tr', {}, h('th', {}, 'Category'), h('th', {}, 'US verified'), h('th', {}, 'EU verified'), h('th', {}, ''))),
-          h('tbody', {}, ...[...cov.rows].sort((a, b) => a.label.localeCompare(b.label)).map((r) => h('tr', {},
-            h('td', {}, h('div', {}, r.label, r.complete ? h('span', { class: 'i-ok' }, ' ✓') : null), h('div', { class: 'small muted' }, r.phrases.join(' · '), r.auto ? ' · added by a campaign' : '')),
-            cell(r, 'us'), cell(r, 'eu'),
-            h('td', {}, h('button', { class: 'link', type: 'button', title: `Stop researching ${r.label}`, onclick: async () => { if (!confirm(`Stop researching ${r.label}? People already found stay in the database.`)) return; await api('harvest/categories', { method: 'POST', body: { remove: r.id } }); viewJournalists(); } }, 'Remove')))))))));
-  })() : null;
-  if (hv?.running) setTimeout(() => { if (state.view === 'journalists' && !document.querySelector('.bulk:not([hidden])')) viewJournalists(); }, 20000);
 
   // Bulk actions for checked rows
   const bulk = h('div', { class: 'bulk', hidden: true });
@@ -951,7 +912,6 @@ async function viewJournalists() {
         h('a', { class: 'btn ghost sm', href: '/api/people/export.csv?source=list', download: 'my-journalists.csv' }, 'Export your list'),
         pro ? h('a', { class: 'btn ghost sm', href: '/api/people/export.csv', download: 'all-journalists.csv' }, 'Export everyone') : h('a', { class: 'lock', href: '#/plans' }, '🔒 Export researched: Pro'))),
     h('div', { class: 'statrow' }, fig('Journalists', data.stats.total, 'you can pitch'), fig('From your list', data.stats.list, 'uploaded by you'), fig('Researched', data.stats.research, 'found by Relay'), fig('Need re-checking', data.stats.stale, 'verified over 12 months ago')),
-    research,
     params.get('verified') || params.get('zone') ? h('div', { class: 'banner', style: 'margin-top:16px' }, `Showing verified ${ZONE[params.get('zone')] || ''} journalists${params.get('verified') ? ` for ${catLabel(params.get('verified'))}` : ''}: each has a working address and a bylined article on the topic in the last 2 years. `, h('a', { href: '#/journalists' }, 'Show everyone')) : null,
     importPanel,
     artBanner,
@@ -1084,6 +1044,224 @@ function repliesInbox(c) {
         e.message?.text ? h('details', { class: 'small' }, h('summary', { class: 'muted', style: 'cursor:pointer' }, e.message.subject || 'Their message'), h('pre', { class: 'msg' }, e.message.text)) : null,
         e.auto && e.forwarded === false && e.forwardError ? h('div', { class: 'small i-err' }, `Not forwarded to your inbox: ${e.forwardError}`) : null);
     })));
+}
+
+// ------------------------------------------------------------------ admin
+
+// The Admin tab: the shared journalist database, the daily research that fills it, users and system health.
+// Sections: Overview (what needs attention + numbers + growth), Research, Coverage, Users, System.
+const ADMIN_TABS = [['overview', 'Overview'], ['research', 'Research'], ['coverage', 'Coverage'], ['users', 'Users'], ['system', 'System']];
+const STATE_LABEL = { ok: ['Working', 'ok', '✓'], off: ['Off', '', '–'], info: ['Info', '', 'i'], warning: ['Needs attention', 'warn', '!'], critical: ['Not working', 'err', '✕'] };
+let adminTimer = null;
+
+async function viewAdmin(sub = 'overview') {
+  clearTimeout(adminTimer);
+  state.view = 'admin'; state.campaign = null; setNav('admin'); renderMode(); state.save = null;
+  if (!isAdmin()) { render(h('div', { class: 'empty' }, h('h2', {}, 'Admin only'), h('p', {}, 'This page is for the administrator.'))); return; }
+  if (!ADMIN_TABS.some(([k]) => k === sub)) sub = 'overview';
+  const ov = await api('admin/overview').catch((e) => ({ error: e.message }));
+  if (ov.error) { render(h('div', { class: 'empty' }, h('h2', {}, 'Couldn’t load Admin'), h('p', {}, ov.error))); return; }
+  const R = ov.db.research;
+  const running = Boolean(R.running);
+  const runNow = (btn) => busy(btn, 'Starting…', () => api('harvest/run', { method: 'POST', body: {} })).then(() => { toast('Daily research started — progress shows here'); setTimeout(() => viewAdmin(sub), 1200); });
+  state.primary = { run: () => { if (!running) runNow($('#admin-run')); } };
+  const body = h('div', { class: 'admin' });
+  render(
+    h('div', { class: 'mast' },
+      h('div', {}, h('div', { class: 'eyebrow' }, `Administration · updated ${new Date(ov.generatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`), h('h1', {}, 'Admin')),
+      h('div', { class: 'row', style: 'gap:8px' },
+        h('a', { class: 'btn ghost sm', href: '/api/admin/database.csv', download: 'relay-journalists.csv' }, 'Export database'),
+        h('button', { class: 'btn pri sm', id: 'admin-run', type: 'button', disabled: running, onclick: (e) => runNow(e.currentTarget) },
+          running ? `Researching… ${R.running.done || 0}/${R.running.of || '…'}` : 'Run research now'))),
+    h('nav', { class: 'tabs', 'aria-label': 'Admin sections' }, ...ADMIN_TABS.map(([k, l], i) => h('a', { href: `#/admin/${k}`, 'aria-current': k === sub ? 'page' : null }, l, kbd(String(i + 1))))),
+    body);
+  const section = { overview: adminOverviewView, research: adminResearchView, coverage: adminCoverageView, users: adminUsersView, system: adminSystemView }[sub];
+  body.append(await section(ov, runNow));
+  // While research runs, keep the page current.
+  if (running) adminTimer = setTimeout(() => { if (state.view === 'admin' && !document.querySelector('.admin input:focus')) viewAdmin(sub); }, 4000);
+}
+
+const n0 = (x) => fmt.n(x || 0);
+const kpi = (label, value, note, href) => h(href ? 'a' : 'div', { class: `fig${href ? ' figlink' : ''}`, ...(href ? { href } : {}) }, h('div', { class: 'c' }, label), h('div', { class: 'n' }, value), note ? h('div', { class: 'd' }, note) : null);
+
+async function adminOverviewView(ov, runNow) {
+  const J = ov.db.journalists, R = ov.db.research, cov = ov.db.coverage;
+  const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '—');
+  const att = ov.attention;
+  const attention = h('section', { class: 'sec' }, h('h4', {}, 'Needs attention', h('span', {}, att.length ? `${att.length} item${att.length === 1 ? '' : 's'}` : '')),
+    att.length ? h('ul', { class: 'attn' }, ...att.map((a) => {
+      const [, kind, icon] = STATE_LABEL[a.level] || STATE_LABEL.info;
+      return h('li', { class: `attn-${a.level}` },
+        h('span', { class: `attn-icon ${kind}`, 'aria-label': STATE_LABEL[a.level]?.[0] || 'Note' }, icon),
+        h('div', {}, h('div', { class: 'attn-t' }, a.title), a.detail ? h('div', { class: 'small muted' }, a.detail) : null),
+        a.action ? (a.action.op === 'run'
+          ? h('button', { class: 'btn ghost sm', type: 'button', disabled: Boolean(R.running), onclick: (e) => runNow(e.currentTarget) }, a.action.label)
+          : h('a', { class: 'btn ghost sm', href: a.action.href }, a.action.label)) : h('span'));
+    })) : h('p', { class: 'allclear' }, h('span', { class: 'i-ok' }, '✓ '), 'All clear — nothing needs your attention.'));
+  return h('div', { class: 'stack', style: 'gap:28px' },
+    attention,
+    h('div', {},
+      h('div', { class: 'statrow' },
+        kpi('Journalists', n0(J.total), `+${n0(J.added7d)} this week · +${n0(J.added30d)} in 30 days`, '#/journalists?source=research'),
+        kpi('With an address', n0(J.withAddress), `${pct(J.withAddress, J.total)} of the database`),
+        kpi('Verified', n0(J.verifiedForACategory), `recent article on a category · US ${n0(J.byRegion.us)} · EU ${n0(J.byRegion.eu)}`),
+        kpi('Coverage', `${ov.progress}%`, `of the ${cov.target} US + ${cov.target} EU goal · ${cov.complete} of ${cov.rows.length} categories done`, '#/admin/coverage')),
+      h('div', { class: 'statrow' },
+        kpi('Users', n0(ov.users.total), ov.users.accounts ? `${n0(ov.users.active7d)} active this week` : 'single-user mode', '#/admin/users'),
+        kpi('Campaigns', n0(ov.campaigns.campaigns), `${n0(ov.campaigns.live)} live now`),
+        kpi('Pitches sent', n0(ov.campaigns.pitches30d), `live, last 30 days · ${n0(ov.campaigns.replies30d)} replies`),
+        kpi('Do not contact', n0(ov.db.doNotContact), 'opted out or never to be pitched'))),
+    h('section', { class: 'sec' }, h('h4', {}, 'New journalists per day', h('span', {}, 'last 30 days')), growthChart(ov.growth)),
+    h('section', { class: 'sec' }, h('h4', {}, 'Daily research', h('a', { href: '#/admin/research', class: 'small' }, 'History →')),
+      h('p', { style: 'margin-top:12px' }, R.running ? `Running now: ${R.running.done || 0} of ${R.running.of || '…'} searches done.` : R.enabled ? `Runs every day at ${String(R.hourUtc).padStart(2, '0')}:00 UTC. Next: ${fmt.dt(R.nextRunAt)}.` : 'Daily runs are off on this server; you can start one any time.',
+        R.lastRun ? ` Last run ${fmt.rel(R.lastRun.startedAt)}${R.lastRun.interrupted ? ' was interrupted' : `: +${R.lastRun.verifiedGained} verified`}.` : ' No runs yet.',
+        ` This week: +${n0(R.gained7d)} verified.`)));
+}
+
+// Columns of new journalists per day: one series in the accent colour, hover or focus for the value, table view
+// below. Plain HTML so the text stays crisp at any width.
+function growthChart(days) {
+  const max = Math.max(1, ...days.map((d) => d.added));
+  const nice = (v) => { const p = 10 ** Math.floor(Math.log10(v)); return [1, 2, 5, 10].map((m) => m * p).find((x) => x >= v); };
+  const yMax = nice(max);
+  const day = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString([], { month: 'short', day: 'numeric' });
+  const tip = h('div', { class: 'charttip', hidden: true });
+  const total = days.reduce((n, d) => n + d.added, 0);
+  const cols = days.map((d, i) => {
+    const col = h('div', { class: 'gcol', tabindex: 0, 'aria-label': `${day(d.date)}: ${d.added} new` },
+      d.added ? h('div', { class: 'gbar', style: `height:${Math.max(2, (d.added / yMax) * 100)}%` }) : null);
+    const show = () => { tip.textContent = `${day(d.date)} · ${fmt.n(d.added)} new`; tip.hidden = false; tip.style.left = `${Math.min(90, Math.max(10, ((i + 0.5) / days.length) * 100))}%`; };
+    col.addEventListener('mouseenter', show); col.addEventListener('focus', show);
+    col.addEventListener('mouseleave', () => { tip.hidden = true; }); col.addEventListener('blur', () => { tip.hidden = true; });
+    return col;
+  });
+  return h('div', { style: 'margin-top:14px' },
+    h('div', { class: 'gchart', role: 'img', 'aria-label': `New journalists per day over the last 30 days: ${total} in total, at most ${max} in one day.` },
+      h('div', { class: 'gmax small muted' }, fmt.n(yMax)), h('div', { class: 'gplot' }, ...cols), tip),
+    h('div', { class: 'gaxis small muted' }, h('span', {}, day(days[0].date)), h('span', {}, day(days[days.length - 1].date))),
+    h('details', { class: 'small', style: 'margin-top:8px' }, h('summary', { class: 'muted', style: 'cursor:pointer' }, `${fmt.n(total)} added in 30 days · show as table`),
+      h('div', { class: 'tablewrap', style: 'max-height:260px;overflow:auto;margin-top:8px' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Day'), h('th', { class: 'num' }, 'New journalists'))),
+        h('tbody', {}, ...[...days].reverse().map((d) => h('tr', {}, h('td', {}, day(d.date)), h('td', { class: 'num' }, fmt.n(d.added)))))))));
+}
+
+async function adminResearchView(ov, runNow) {
+  const R = ov.db.research;
+  const res = await api('admin/research');
+  const prog = R.running?.of ? Math.round(((R.running.done || 0) / R.running.of) * 100) : 0;
+  const status = h('section', { class: 'research', style: 'margin:0' },
+    h('div', {},
+      h('div', { class: 't' }, R.running ? 'Researching now' : R.enabled ? `Every day at ${String(R.hourUtc).padStart(2, '0')}:00 UTC` : 'Daily runs are off on this server'),
+      h('div', { class: 'small muted', style: 'margin-top:4px' }, R.running ? `${R.running.done || 0} of ${R.running.of || '…'} category searches done. The page updates by itself.` : `${R.nextRunAt ? `Next run ${fmt.dt(R.nextRunAt)}. ` : ''}Each run searches the categories furthest from ${ov.db.coverage.target} US + ${ov.db.coverage.target} EU first, for up to 45 minutes.`),
+      R.running ? h('div', { class: 'meter' }, h('span', { style: `width:${Math.max(4, prog)}%` })) : null),
+    h('button', { class: 'btn ghost sm', type: 'button', disabled: Boolean(R.running), onclick: (e) => runNow(e.currentTarget) }, R.running ? 'Running…' : 'Run now'));
+  const rows = res.runs.flatMap((r, i) => {
+    const detail = h('tr', { class: 'runlog', hidden: true }, h('td', { colspan: 5 },
+      r.log.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ...['Category', 'Region', 'Outlets', 'Reporters', 'With address', 'Evidence', 'Note'].map((x) => h('th', {}, x)))),
+        h('tbody', {}, ...r.log.map((l) => h('tr', {}, h('td', {}, l.category), h('td', {}, l.zone?.toUpperCase() || ''), h('td', { class: 'num' }, l.outlets), h('td', { class: 'num' }, l.reporters), h('td', { class: 'num' }, l.withEmail), h('td', { class: 'num' }, l.withEvidence), h('td', { class: `small ${l.error ? 'i-err' : 'muted'}` }, l.note))))))
+        : h('p', { class: 'small muted' }, 'No per-category log for this run.')));
+    const row = h('tr', { class: 'runrow', tabindex: 0, onclick: () => { detail.hidden = !detail.hidden; row.classList.toggle('open', !detail.hidden); }, onkeydown: (e) => { if (e.key === 'Enter') row.click(); } },
+      h('td', {}, fmt.dt(r.startedAt)), h('td', { class: 'num' }, r.minutes != null ? `${r.minutes} min` : '—'), h('td', { class: 'num' }, n0(r.tasks)), h('td', { class: 'num' }, r.interrupted ? '—' : `+${n0(r.verifiedGained)}`),
+      h('td', {}, r.interrupted ? badge('Interrupted', 'warn') : badge('Finished', 'ok')));
+    return [row, detail];
+  });
+  return h('div', { class: 'stack', style: 'gap:24px' }, status,
+    h('section', { class: 'sec' }, h('h4', {}, 'Run history', h('span', {}, 'click a run for its log')),
+      res.runs.length ? h('div', { class: 'tablewrap', style: 'margin-top:8px' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Started'), h('th', { class: 'num' }, 'Took'), h('th', { class: 'num' }, 'Searches'), h('th', { class: 'num' }, 'Verified'), h('th', {}, 'Status'))), h('tbody', {}, ...rows)))
+        : h('p', { class: 'muted', style: 'margin-top:12px' }, 'No runs yet. Start one with Run now.')));
+}
+
+async function adminCoverageView(ov) {
+  const cov = ov.db.coverage, goal = cov.target;
+  const st = { q: '', show: 'all', sort: 'gap' };
+  try { Object.assign(st, JSON.parse(sessionStorage.getItem('relay.admin.coverage') || '{}')); } catch { /* ignore */ }
+  const remember = () => { try { sessionStorage.setItem('relay.admin.coverage', JSON.stringify({ show: st.show, sort: st.sort })); } catch { /* ignore */ } };
+  const tbody = h('tbody', {});
+  const gap = (r) => Math.max(0, goal - r.us) + Math.max(0, goal - r.eu);
+  const bar = (r, z) => {
+    const v = r[z], p = Math.min(100, Math.round((v / goal) * 100));
+    return h('td', {}, h('a', { href: `#/journalists?zone=${z}&verified=${encodeURIComponent(r.id)}`, class: 'covcell', title: `Show the ${v} verified ${z.toUpperCase()} journalists for ${r.label}` },
+      h('span', { class: `covn${v >= goal ? ' i-ok' : ''}` }, String(v), h('span', { class: 'muted' }, ` / ${goal}`)),
+      h('span', { class: 'covbar', 'aria-hidden': 'true' }, h('span', { style: `width:${p}%` }))),
+      r[`${z}Candidates`] ? h('div', { class: 'small muted' }, `+${r[`${z}Candidates`]} not yet verified`) : null);
+  };
+  const save = async (body, msg) => { await api('harvest/categories', { method: 'POST', body }); toast(msg); viewAdmin('coverage'); };
+  function rowFor(r) {
+    const tr = h('tr', {});
+    const view = () => tr.replaceChildren(
+      h('td', {}, h('div', {}, r.label, r.complete ? h('span', { class: 'i-ok' }, ' ✓') : null), h('div', { class: 'small muted' }, r.phrases.join(' · '), r.auto ? ' · added by a campaign' : '')),
+      bar(r, 'us'), bar(r, 'eu'),
+      h('td', { class: 'rowacts' }, h('button', { class: 'link', type: 'button', onclick: edit }, 'Edit'), ' ',
+        h('button', { class: 'link', type: 'button', onclick: () => { if (confirm(`Stop researching ${r.label}? Journalists already found stay in the database.`)) save({ remove: r.id }, `Stopped researching ${r.label}`); } }, 'Remove')));
+    function edit() {
+      const label = h('input', { type: 'text', value: r.label, 'aria-label': 'Category name' });
+      const phrases = h('input', { type: 'text', value: r.phrases.join(', '), 'aria-label': 'Search phrases, separated by commas' });
+      const ok = () => save({ update: { id: r.id, label: label.value.trim(), phrases: phrases.value.split(',').map((x) => x.trim()).filter(Boolean) } }, `Saved ${label.value.trim()}`);
+      for (const i of [label, phrases]) i.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); if (e.key === 'Escape') view(); });
+      tr.replaceChildren(h('td', { colspan: 3 }, h('div', { class: 'editrow' },
+        h('label', { class: 'f' }, 'Name', label), h('label', { class: 'f' }, 'Search phrases (comma-separated, most specific first)', phrases))),
+        h('td', { class: 'rowacts' }, h('button', { class: 'btn pri sm', type: 'button', onclick: ok }, 'Save'), ' ', h('button', { class: 'link', type: 'button', onclick: view }, 'Cancel')));
+      label.focus();
+    }
+    view();
+    return tr;
+  }
+  const draw = () => {
+    const q = st.q.trim().toLowerCase();
+    let rows = cov.rows.filter((r) => (!q || `${r.label} ${r.phrases.join(' ')}`.toLowerCase().includes(q)) && (st.show === 'all' || (st.show === 'behind' ? !r.complete : r.complete)));
+    rows = rows.sort(st.sort === 'az' ? (a, b) => a.label.localeCompare(b.label) : st.sort === 'most' ? (a, b) => (b.us + b.eu) - (a.us + a.eu) : (a, b) => gap(b) - gap(a) || a.label.localeCompare(b.label));
+    tbody.replaceChildren(...(rows.length ? rows.map(rowFor) : [h('tr', {}, h('td', { colspan: 4, class: 'muted' }, 'No categories match.'))]));
+    for (const b of chips.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === st.show));
+  };
+  const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Show' }, ...[['all', `All ${cov.rows.length}`], ['behind', `Behind ${cov.rows.length - cov.complete}`], ['done', `Done ${cov.complete}`]]
+    .map(([v, l]) => h('button', { type: 'button', class: 'chip', 'data-v': v, onclick: () => { st.show = v; remember(); draw(); } }, l)));
+  const search = h('input', { type: 'search', placeholder: 'Find a category', 'aria-label': 'Find a category', oninput: (e) => { st.q = e.target.value; draw(); } });
+  const sort = h('select', { 'aria-label': 'Sort', onchange: (e) => { st.sort = e.target.value; remember(); draw(); } },
+    ...[['gap', 'Biggest gap first'], ['az', 'A–Z'], ['most', 'Most verified']].map(([v, l]) => h('option', { value: v, selected: st.sort === v }, l)));
+  const newName = h('input', { type: 'text', placeholder: 'New category, e.g. Veterinary care', 'aria-label': 'New category name' });
+  const newPhrases = h('input', { type: 'text', placeholder: 'Search phrases, e.g. veterinary, animal health', 'aria-label': 'Search phrases for the new category' });
+  const add = async (btn) => { if (!newName.value.trim()) return newName.focus(); await busy(btn, 'Adding…', () => api('harvest/categories', { method: 'POST', body: { add: { label: newName.value.trim(), phrases: newPhrases.value } } })); toast(`Added ${newName.value.trim()} — the next run researches it`); viewAdmin('coverage'); };
+  for (const i of [newName, newPhrases]) i.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(addBtn); });
+  const addBtn = h('button', { class: 'btn sm', type: 'button', onclick: (e) => add(e.currentTarget) }, 'Add category');
+  setTimeout(draw);
+  return h('div', { class: 'stack', style: 'gap:18px' },
+    h('p', { class: 'muted', style: 'margin:0' }, `Verified means a working address and a bylined article on the category in the last two years. The goal is ${goal} in the US and ${goal} in the EU for each category; overall ${ov.progress}% there.`),
+    h('div', { class: 'spread', style: 'gap:12px;flex-wrap:wrap' }, h('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap' }, h('div', { style: 'width:220px' }, search), chips), h('div', { style: 'width:200px' }, sort)),
+    h('div', { class: 'tablewrap' }, h('table', { class: 'covtable' }, h('thead', {}, h('tr', {}, h('th', {}, 'Category'), h('th', {}, 'US verified'), h('th', {}, 'EU verified'), h('th', {}, ''))), tbody)),
+    h('section', { class: 'sec' }, h('h4', {}, 'Add a category'), h('div', { class: 'addcat' }, newName, newPhrases, addBtn),
+      h('p', { class: 'small muted' }, 'Use the words news articles on the beat actually use. Relay translates them for EU newsrooms. Campaigns in new sectors add categories by themselves.')));
+}
+
+async function adminUsersView() {
+  const u = await api('admin/users');
+  if (!u.accounts) return h('div', { class: 'empty' }, h('h2', {}, 'Single-user mode'), h('p', {}, 'Accounts are off on this server, so there’s one shared workspace.'), u.legacy ? h('p', { class: 'muted' }, `${u.legacy.campaigns} campaigns · ${u.legacy.live} live`) : null);
+  return h('div', { class: 'stack', style: 'gap:14px' },
+    h('p', { class: 'muted', style: 'margin:0' }, `${n0(u.total)} account${u.total === 1 ? '' : 's'} · ${n0(u.active7d)} active this week. Each account’s campaigns and contact list are private; the journalist database is shared.`),
+    h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'User'), h('th', {}, 'Sign-in'), h('th', {}, 'Joined'), h('th', {}, 'Last active'), h('th', { class: 'num' }, 'Campaigns'), h('th', { class: 'num' }, 'Live'), h('th', { class: 'num' }, 'Pitches · 30d'), h('th', {}, ''))),
+      h('tbody', {}, ...u.rows.map((r) => h('tr', {},
+        h('td', {}, h('div', { class: 'userc' }, h('span', { class: 'acct sm', 'aria-hidden': 'true' }, r.picture ? h('img', { src: r.picture, alt: '', referrerpolicy: 'no-referrer' }) : (r.name || r.email)[0].toUpperCase()), h('div', {}, h('div', {}, r.name || r.email), r.name ? h('div', { class: 'small muted' }, r.email) : null))),
+        h('td', {}, r.signIn), h('td', { class: 'muted' }, fmt.rel(r.createdAt)), h('td', {}, fmt.rel(r.lastLoginAt)),
+        h('td', { class: 'num' }, n0(r.campaigns)), h('td', { class: 'num' }, n0(r.live)), h('td', { class: 'num' }, `${n0(r.pitches30d)}${r.replies30d ? ` · ${n0(r.replies30d)} replies` : ''}`),
+        h('td', {}, r.admin ? badge('Admin', 'ok') : null)))))));
+}
+
+async function adminSystemView() {
+  const sys = await api('admin/system');
+  const emailOut = h('div', { class: 'small' });
+  const check = (btn) => busy(btn, 'Checking…', () => api('email/check')).then((r) => emailOut.replaceChildren(
+    r.ok ? h('span', { class: 'i-ok' }, `✓ Connected. ${r.note || ''}`) : h('span', { class: 'i-err' }, `✕ ${r.error}`),
+    r.domains?.length ? h('div', { class: 'muted' }, `Domains: ${r.domains.map((d) => `${d.name} (${d.status.replace(/_/g, ' ')})`).join(', ')}`) : ''));
+  return h('div', { class: 'stack', style: 'gap:18px' },
+    h('p', { class: 'muted', style: 'margin:0' }, 'Change any of these in Render → your service → Environment. Saving redeploys the app.'),
+    h('ul', { class: 'syslist' }, ...sys.items.map((i) => {
+      const [label, kind, icon] = STATE_LABEL[i.state] || STATE_LABEL.info;
+      return h('li', {},
+        h('span', { class: `attn-icon ${kind}`, 'aria-hidden': 'true' }, icon),
+        h('div', {}, h('div', { class: 'spread', style: 'gap:8px' }, h('strong', {}, i.name), badge(label, kind)),
+          h('div', { class: 'small', style: 'margin-top:2px' }, i.detail),
+          i.id === 'email' ? h('div', { style: 'margin-top:6px' }, h('button', { class: 'link', type: 'button', onclick: (e) => check(e.currentTarget) }, 'Check connection'), emailOut) : null,
+          i.settings.length ? h('div', { class: 'envs' }, ...i.settings.map((v) => h('code', {}, v))) : null));
+    })),
+    h('p', { class: 'small muted' }, `Server: up ${sys.server.uptimeHours} h · memory ${sys.server.memoryMb} MB (heap ${sys.server.heapMb} MB) · Node ${sys.server.node}`));
 }
 
 // ------------------------------------------------------------------ campaigns & contacts
@@ -1247,6 +1425,7 @@ async function openPalette() {
     TABS.forEach(([k, l], i) => add('This campaign', l, () => { location.hash = `#/c/${c.id}/${k}`; }, String(i + 1)));
   }
   add('Go to', 'New campaign', () => { location.hash = '#/'; }, 'N');
+  if (isAdmin()) add('Go to', 'Admin', () => { location.hash = '#/admin'; });
   add('Go to', 'Campaigns', () => { location.hash = '#/campaigns'; }, 'C');
   add('Go to', 'Journalists', () => { location.hash = '#/journalists'; }, 'J');
   add('Actions', 'Import a contact list (CSV)', () => { location.hash = '#/journalists'; });
@@ -1293,7 +1472,7 @@ function openShortcuts() {
       row('Do the main thing on this screen', '⌘↵'),
       row('Run a full test (new campaign)', '⇧⌘↵'),
       row('Save the asset you are editing', '⌘S'),
-      row('Campaign sections', '1', '2', '3', '4', '5'),
+      row('Campaign or Admin sections', '1', '2', '3', '4', '5'),
       row('New campaign', 'N'),
       row('Campaigns', 'C'),
       row('Journalists', 'J'),
@@ -1326,6 +1505,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'a' && state.campaign && !state.campaign.jobs?.length) { e.preventDefault(); openAddJournalists(state.campaign); }
   else if (e.key === '/' && state.view === 'new') { e.preventDefault(); $('#news')?.focus(); }
   else if (/^[1-5]$/.test(e.key) && state.campaign) { location.hash = `#/c/${state.campaign.id}/${TABS[Number(e.key) - 1][0]}`; }
+  else if (/^[1-5]$/.test(e.key) && state.view === 'admin') { location.hash = `#/admin/${ADMIN_TABS[Number(e.key) - 1][0]}`; }
 });
 $('#palette-btn').addEventListener('click', openPalette);
 
@@ -1339,6 +1519,7 @@ async function route() {
   if (kind === 'campaigns') return viewCampaigns();
   if (kind?.startsWith('journalists')) return viewJournalists();
   if (kind === 'contacts' || kind?.startsWith('directory')) { location.replace('#/journalists'); return; }
+  if (kind === 'admin') return viewAdmin(id);
   if (kind === 'plans') return viewPlans();
   return viewNew();
 }
@@ -1346,6 +1527,7 @@ window.addEventListener('hashchange', () => { route(); window.scrollTo(0, 0); })
 // Who's signed in (accounts on deployments); the account menu sits at the right of the header.
 async function loadMe() {
   try { state.me = await api('me'); } catch { state.me = { user: null, accounts: false, admin: true }; }
+  if (state.me.admin) { const a = document.querySelector('[data-nav="admin"]'); if (a) a.hidden = false; }
   const u = state.me.user;
   if (!u) return;
   const initial = (u.name || u.email).trim()[0].toUpperCase();

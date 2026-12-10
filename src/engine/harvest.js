@@ -71,7 +71,20 @@ const saveState = (s) => writeJson(STATE(), s);
 // Built-in categories, plus any added by the user or by campaigns in new sectors, minus removed ones.
 export function categories(state = loadState()) {
   const out = [...CATEGORIES, ...state.categories].filter((c) => !state.removed.includes(c.id));
-  return out.filter((c, i) => out.findIndex((x) => x.id === c.id) === i);
+  // Edits made in Admin (label, search phrases) apply to built-in and added categories alike.
+  return out.filter((c, i) => out.findIndex((x) => x.id === c.id) === i).map((c) => ({ ...c, ...(state.overrides?.[c.id] || {}) }));
+}
+
+export function updateCategory(id, { label, phrases } = {}) {
+  const s = loadState();
+  if (!categories(s).some((c) => c.id === id)) throw Object.assign(new Error('No such category.'), { status: 404 });
+  const ph = Array.isArray(phrases) ? phrases.map((p) => String(p).trim()).filter(Boolean).slice(0, 6) : null;
+  if (ph && !ph.length) throw Object.assign(new Error('Give at least one search phrase.'), { status: 400 });
+  s.overrides ||= {};
+  s.overrides[id] = { ...(s.overrides[id] || {}), ...(label ? { label: String(label).trim().slice(0, 60) } : {}), ...(ph ? { phrases: ph } : {}) };
+  delete s.phrases?.[id]; // EU translations are redone for the new phrases
+  saveState(s);
+  return categories(s).find((c) => c.id === id);
 }
 
 export function addCategory({ id, label, phrases = [] }, { auto = false } = {}) {
@@ -80,7 +93,7 @@ export function addCategory({ id, label, phrases = [] }, { auto = false } = {}) 
   if (!cid) throw new Error('Name the category.');
   if (auto && s.removed.includes(cid)) return null; // the user removed it on purpose
   s.removed = s.removed.filter((x) => x !== cid);
-  const ph = (phrases.length ? phrases : [label || id]).map((p) => String(p).trim()).filter(Boolean).slice(0, 4);
+  const ph = (phrases.length ? phrases : [label || id]).map((p) => String(p).trim()).filter(Boolean).slice(0, 6);
   if (!categories(s).some((c) => c.id === cid)) s.categories.push({ id: cid, label: String(label || id).trim().slice(0, 60), phrases: ph, addedAt: new Date().toISOString(), auto });
   saveState(s);
   return categories(s).find((c) => c.id === cid);

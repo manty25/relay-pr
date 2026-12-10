@@ -425,3 +425,47 @@ details.dbstatus > summary { font-weight: 500; }
 .acctmenu .link { justify-self: start; }
 
 .login [hidden] { display: none !important; }
+
+/* Admin */
+.figlink { text-decoration: none; color: inherit; }
+.figlink:hover .n { color: var(--acc); }
+.attn { list-style: none; margin: 8px 0 0; padding: 0; }
+.attn li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+.attn li:last-child { border-bottom: 0; }
+.attn-t { font-weight: 500; }
+.attn-icon { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--sunk); color: var(--mut); }
+.attn-icon.ok { background: color-mix(in srgb, #2f7d4f 16%, transparent); color: #2f7d4f; }
+.attn-icon.warn { background: color-mix(in srgb, #b7791f 18%, transparent); color: #9a6514; }
+.attn-icon.err { background: var(--acc-soft); color: var(--acc-ink); }
+.allclear { margin: 12px 0 0; }
+.chartwrap { position: relative; }
+.charttip { position: absolute; top: 0; transform: translate(-50%, -110%); background: var(--ink); color: var(--paper); font-size: 12px; padding: 4px 8px; border-radius: 6px; white-space: nowrap; pointer-events: none; }
+.runrow { cursor: pointer; }
+.runrow:hover td, .runrow.open td { background: var(--sunk); }
+.runlog > td { background: var(--sunk); padding-top: 0; }
+.editrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 12px; }
+.rowacts { white-space: nowrap; text-align: right; }
+.addcat { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) auto; gap: 8px; margin-top: 12px; }
+.syslist { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.syslist li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--rule); }
+.envs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.envs code { font-size: 11.5px; padding: 2px 6px; border-radius: 4px; background: var(--sunk); color: var(--ink2); }
+.userc { display: flex; align-items: center; gap: 10px; }
+.acct.sm { width: 28px; height: 28px; font-size: 12px; flex: none; cursor: default; }
+@media (max-width: 700px) {
+  .editrow, .addcat { grid-template-columns: minmax(0, 1fr); }
+  .attn li { grid-template-columns: 28px minmax(0, 1fr); }
+  .attn li > :last-child { grid-column: 2; justify-self: start; }
+}
+
+.gchart { position: relative; height: 150px; padding-top: 18px; }
+.gmax { position: absolute; top: 0; right: 0; }
+.gplot { height: 100%; display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); align-items: end; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule2); }
+.gcol { height: 100%; display: flex; align-items: flex-end; justify-content: center; outline: none; }
+.gcol:hover, .gcol:focus-visible { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.gbar { width: min(24px, calc(100% - 2px)); background: var(--acc); border-radius: 4px 4px 0 0; }
+.gaxis { display: flex; justify-content: space-between; margin-top: 6px; }
+.charttip { top: 18px; }
+
+/* Anything marked hidden stays hidden, whatever its display style. */
+[hidden] { display: none !important; }

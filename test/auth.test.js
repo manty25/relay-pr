@@ -118,3 +118,25 @@ test('changes from another site are refused; the operator password acts as the o
   assert.deepEqual(op.body.map((c) => c.id), ['cmp_legacy1']);
   delete process.env.RELAY_PASSWORD;
 });
+
+test('Admin: the owner sees overview, users, research and system; others are refused; categories can be edited', async () => {
+  const a = await signInByCode('ana@example.com');
+  const b = await signInByCode('ben@example.org');
+  for (const p of ['overview', 'users', 'research', 'system', 'database.csv']) {
+    assert.equal((await req(`/api/admin/${p}`, { cookie: a })).status, 200, p);
+    assert.equal((await req(`/api/admin/${p}`, { cookie: b })).status, 403, p);
+  }
+  const ov = (await req('/api/admin/overview', { cookie: a })).body;
+  assert.equal(ov.growth.length, 30);
+  assert.ok(Array.isArray(ov.attention) && ov.attention.every((x) => ['critical', 'warning', 'info'].includes(x.level)));
+  assert.ok(ov.users.total >= 2);
+  const users = (await req('/api/admin/users', { cookie: a })).body;
+  assert.ok(users.rows.some((u) => u.email === 'ana@example.com' && u.admin && u.campaigns >= 1));
+  assert.ok(!JSON.stringify(users).includes('sessions'));
+  const upd = await req('/api/harvest/categories', { cookie: a, body: { update: { id: 'legal', label: 'Legal and law firms', phrases: ['law firms', 'legal tech', 'litigation'] } } });
+  const legal = upd.body.coverage.rows.find((r) => r.id === 'legal');
+  assert.equal(legal.label, 'Legal and law firms'); assert.deepEqual(legal.phrases, ['law firms', 'legal tech', 'litigation']);
+  assert.equal((await req('/api/harvest/categories', { cookie: b, body: { remove: 'legal' } })).status, 403);
+  const st = (await req('/api/status', { cookie: b })).body;
+  assert.equal(st.apollo, undefined, 'users never see the address lookup service');
+});

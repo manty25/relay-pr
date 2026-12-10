@@ -18,9 +18,10 @@ import { resolveLink, recordClick } from './src/distribute/tracking.js';
 import { llmAvailable, MODEL, translateCategory, classifyReply } from './src/generate/claude.js';
 import { verifyWebhook, handleInbound, inboundStatus, webhookSecret } from './src/distribute/inbound.js';
 import { databaseStatus } from './src/engine/dbstatus.js';
+import { adminOverview, usersOverview, researchOverview, systemOverview } from './src/engine/admin.js';
 import { interviewStep } from './src/engine/interview.js';
 import { synthesize, ttsStatus, ttsProvider } from './src/distribute/tts.js';
-import { runHarvest, harvestRunning, coverageReport, loadState as harvestState, addCategory, removeCategory, startHarvestScheduler, harvestEnabled, nextRunAt, harvestHour } from './src/engine/harvest.js';
+import { runHarvest, harvestRunning, coverageReport, loadState as harvestState, addCategory, removeCategory, updateCategory, startHarvestScheduler, harvestEnabled, nextRunAt, harvestHour } from './src/engine/harvest.js';
 import { TOPICS } from './src/knowledge/topics.js';
 import { runResearch, researchState, researchEnabled, runTailoring, tailoringState, tailorEnabled } from './src/engine/campaign.js';
 import { searchDirectory, directoryStats, forgetJournalist, directoryCsv, flushDirectory } from './src/engine/directory.js';
@@ -172,7 +173,7 @@ async function api(req, res, parts, url) {
   const m = req.method;
   const [, , a, b, c2, ...rest] = parts; // '', 'api', a, b, c2
   if (a === 'me' && m === 'GET') return send(res, 200, { user: auth.publicUser(req.user), accounts: auth.authRequired(), admin: !auth.authRequired() || auth.isAdmin(req.user) || req.operator });
-  if (a === 'status' && m === 'GET') return send(res, 200, status());
+  if (a === 'status' && m === 'GET') { const st = status(); if (auth.authRequired() && !req.operator && !auth.isAdmin(req.user)) { delete st.apollo; delete st.directory; delete st.suppression; } return send(res, 200, st); }
   if (a === 'knowledge' && m === 'GET') return send(res, 200, { topics: TOPICS.map((t) => ({ id: t.id, label: t.label, wire: t.wire })), channels: CHANNELS, sample: SAMPLE_BRIEF });
   if (a === 'email' && b === 'check' && m === 'GET') return send(res, 200, await checkEmailConnection());
   if (a === 'website' && m === 'POST') { const body = await readBody(req); return send(res, 200, await websiteSuggestions(body.brief || body, { force: Boolean(body.force) })); }
@@ -191,7 +192,14 @@ async function api(req, res, parts, url) {
   // Admin only: the shared journalist database and the daily research that fills it.
   const admin = !auth.authRequired() || req.operator || auth.isAdmin(req.user);
   if ((a === 'harvest' || a === 'admin') && !admin) return send(res, 403, { error: 'Only the administrator can see this.' });
-  if (a === 'admin' && b === 'database' && m === 'GET') return send(res, 200, databaseStatus());
+  if (a === 'admin' && m === 'GET') {
+    if (b === 'database') return send(res, 200, databaseStatus());
+    if (b === 'overview') return send(res, 200, adminOverview());
+    if (b === 'users') return send(res, 200, usersOverview());
+    if (b === 'research') return send(res, 200, researchOverview());
+    if (b === 'system') return send(res, 200, systemOverview());
+    if (b === 'database.csv') return send(res, 200, directoryCsv(searchDirectory({ limit: Infinity }).rows), TYPES['.csv']);
+  }
   if (a === 'harvest') {
     if (m === 'GET' && !b) {
       const st = harvestState();
@@ -204,7 +212,8 @@ async function api(req, res, parts, url) {
     if (m === 'POST' && b === 'categories') {
       const body = await readBody(req);
       if (body.remove) removeCategory(String(body.remove));
-      const added = body.add ? addCategory({ label: String(body.add.label || ''), phrases: [].concat(body.add.phrases || []).map(String) }) : null;
+      if (body.update) { try { updateCategory(String(body.update.id), { label: body.update.label, phrases: body.update.phrases }); } catch (e) { throw new HttpError(e.status || 400, e.message); } }
+      const added = body.add ? addCategory({ label: String(body.add.label || ''), phrases: [].concat(body.add.phrases || []).map(String).flatMap((x) => x.split(',')).map((x) => x.trim()).filter(Boolean) }) : null;
       return send(res, 200, { added, coverage: coverageReport() });
     }
   }
