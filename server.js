@@ -8,14 +8,16 @@ import {
   createCampaign, loadCampaign, updateCampaign, approveCampaign, launchCampaign, runJobs, logReply, addCoverage,
   monitorCampaign, complianceChecks, runTestCampaign, computeReport, reportHtml, simulateOutcomes, exportCampaignFiles, SAMPLE_BRIEF,
 } from './src/index.js';
-import { listCampaigns, deleteCampaign, saveCampaign, APP_ROOT, campaignDir, readAudit, dataDir } from './src/store.js';
+import { listCampaigns, deleteCampaign, saveCampaign, APP_ROOT, campaignDir, readAudit, dataDir, runAsUser, listUserIds } from './src/store.js';
+import * as auth from './src/auth.js';
 import { loadContacts, importContactsCsv, contactsCsv, loadSuppression, suppress } from './src/engine/contacts.js';
-import { outboxFiles, emailProvider, sendTestEmail, checkEmailConnection } from './src/distribute/email.js';
+import { outboxFiles, emailProvider, sendTestEmail, checkEmailConnection, deliver } from './src/distribute/email.js';
 import { socialAdapters } from './src/distribute/social.js';
 import { newsroomRoot } from './src/distribute/newsroom.js';
 import { resolveLink, recordClick } from './src/distribute/tracking.js';
 import { llmAvailable, MODEL, translateCategory, classifyReply } from './src/generate/claude.js';
 import { verifyWebhook, handleInbound, inboundStatus, webhookSecret } from './src/distribute/inbound.js';
+import { databaseStatus } from './src/engine/dbstatus.js';
 import { interviewStep } from './src/engine/interview.js';
 import { synthesize, ttsStatus, ttsProvider } from './src/distribute/tts.js';
 import { runHarvest, harvestRunning, coverageReport, loadState as harvestState, addCategory, removeCategory, startHarvestScheduler, harvestEnabled, nextRunAt, harvestHour } from './src/engine/harvest.js';
@@ -65,15 +67,59 @@ function serveFile(res, root, rel) {
   fs.createReadStream(target).pipe(res);
 }
 
-// Optional password for deployments beyond localhost (RELAY_PASSWORD); newsroom and /r/ stay public.
-function authorized(req) {
+// Operator access for scripts (RELAY_PASSWORD over HTTP Basic): acts as the owner account.
+function basicOk(req) {
   const pw = process.env.RELAY_PASSWORD;
-  if (!pw) return true;
   const h = req.headers.authorization || '';
-  if (!h.startsWith('Basic ')) return false;
+  if (!pw || !h.startsWith('Basic ')) return false;
   const given = Buffer.from(Buffer.from(h.slice(6), 'base64').toString().split(':').slice(1).join(':'));
   const want = Buffer.from(pw);
   return given.length === want.length && timingSafeEqual(given, want);
+}
+
+// Who is making this request: a signed-in user, the operator (Basic), or nobody. Without accounts, everyone is the
+// single local user.
+function whoIs(req) {
+  if (!auth.authRequired()) return { user: null, ok: true };
+  const u = auth.sessionUser(req);
+  if (u) return { user: u, ok: true };
+  if (basicOk(req)) return { user: auth.userById(auth.ownerId()), ok: true, operator: true };
+  return { user: null, ok: false };
+}
+
+// Public sign-in pages and endpoints (/login, /auth/*).
+async function authRoutes(req, res, url) {
+  const m = req.method, p = url.pathname;
+  const redirect = (to, cookie) => { res.writeHead(302, { location: to, 'cache-control': 'no-store', ...(cookie ? { 'set-cookie': cookie } : {}) }); res.end(); };
+  const fail = (msg) => redirect(`/login?error=${encodeURIComponent(msg)}`);
+  if (p === '/login' && m === 'GET') return serveFile(res, PUBLIC, 'login.html'), true;
+  if (p === '/auth/config' && m === 'GET') return send(res, 200, { required: auth.authRequired(), google: auth.googleConfigured(), email: auth.emailConfigured() }), true;
+  if (p === '/auth/google' && m === 'GET') {
+    if (!auth.googleConfigured()) return fail('Google sign-in isn’t set up on this server.'), true;
+    try { return redirect(auth.googleStart(req, url.searchParams.get('next'))), true; } catch (e) { return fail(e.message), true; }
+  }
+  if (p === '/auth/google/callback' && m === 'GET') {
+    if (url.searchParams.get('error')) return fail('Google sign-in was cancelled.'), true;
+    try { const r = await auth.googleFinish(req, { code: url.searchParams.get('code'), state: url.searchParams.get('state') }); return redirect(r.next, auth.createSession(req, r.user)), true; } catch (e) { return fail(e.message), true; }
+  }
+  if (p === '/auth/email' && m === 'POST') {
+    const body = await readBody(req);
+    try { return send(res, 200, await auth.startEmailLogin(req, { email: body.email, next: body.next })), true; } catch (e) { return send(res, e.status || 500, { error: e.message }), true; }
+  }
+  if (p === '/auth/email/verify' && m === 'POST') {
+    const body = await readBody(req);
+    try {
+      const r = auth.finishEmailCode(body.email, body.code);
+      if (!r) return send(res, 400, { error: 'That code is wrong or has expired. Check the latest email, or send a new one.' }), true;
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'set-cookie': auth.createSession(req, r.user) });
+      return res.end(JSON.stringify({ ok: true, next: r.next })), true;
+    } catch (e) { return send(res, e.status || 500, { error: e.message }), true; }
+  }
+  if (p === '/auth/email/link' && m === 'GET') {
+    try { const r = auth.finishEmailLink(url.searchParams.get('t') || ''); return r ? redirect(r.next, auth.createSession(req, r.user)) : fail('That sign-in link has expired or was already used. Send a new one.'), true; } catch (e) { return fail(e.message), true; }
+  }
+  if (p === '/auth/logout' && m === 'POST') { res.writeHead(200, { 'content-type': 'application/json', 'set-cookie': auth.destroySession(req) }); return res.end('{"ok":true}'), true; }
+  return false;
 }
 
 // Everything needed to decide whether to pitch someone: who they are, the outlet, their latest work, and
@@ -123,6 +169,7 @@ function status() {
 async function api(req, res, parts, url) {
   const m = req.method;
   const [, , a, b, c2, ...rest] = parts; // '', 'api', a, b, c2
+  if (a === 'me' && m === 'GET') return send(res, 200, { user: auth.publicUser(req.user), accounts: auth.authRequired(), admin: !auth.authRequired() || auth.isAdmin(req.user) || req.operator });
   if (a === 'status' && m === 'GET') return send(res, 200, status());
   if (a === 'knowledge' && m === 'GET') return send(res, 200, { topics: TOPICS.map((t) => ({ id: t.id, label: t.label, wire: t.wire })), channels: CHANNELS, sample: SAMPLE_BRIEF });
   if (a === 'email' && b === 'check' && m === 'GET') return send(res, 200, await checkEmailConnection());
@@ -139,6 +186,10 @@ async function api(req, res, parts, url) {
   if (a === 'plan' && m === 'GET') return send(res, 200, { current: currentPlan().id, plans: Object.values(PLANS).map((p) => ({ ...p, research: p.research, directory: { ...p.directory, reusePerCampaign: Number.isFinite(p.directory.reusePerCampaign) ? p.directory.reusePerCampaign : null, browseLimit: Number.isFinite(p.directory.browseLimit) ? p.directory.browseLimit : null } })), upgradeUrl: upgradeUrl() });
 
   // One list of everyone: your uploaded contacts + researched reporters.
+  // Admin only: the shared journalist database and the daily research that fills it.
+  const admin = !auth.authRequired() || req.operator || auth.isAdmin(req.user);
+  if ((a === 'harvest' || a === 'admin') && !admin) return send(res, 403, { error: 'Only the administrator can see this.' });
+  if (a === 'admin' && b === 'database' && m === 'GET') return send(res, 200, databaseStatus());
   if (a === 'harvest') {
     if (m === 'GET' && !b) {
       const st = harvestState();
@@ -194,7 +245,7 @@ async function api(req, res, parts, url) {
       for (const id of body.ids || []) { const p = personById(id); if (p?.email) { suppress(p.email, 'manual'); n++; } }
       return send(res, 200, { suppressed: n });
     }
-    if (m === 'DELETE' && b) return send(res, removePerson(decodeURIComponent(b)) ? 200 : 404, { ok: true });
+    if (m === 'DELETE' && b) { const admin = !auth.authRequired() || req.operator || auth.isAdmin(req.user); return send(res, removePerson(decodeURIComponent(b), { erase: admin }) ? 200 : 404, { ok: true, erased: admin }); }
     if (m === 'GET' && b && c2 === 'card') return send(res, 200, await journalistCard(decodeURIComponent(b), url));
   }
 
@@ -209,7 +260,10 @@ async function api(req, res, parts, url) {
       const r = searchDirectory({ q: url.searchParams.get('q') || '', beat: url.searchParams.get('beat') || '', topic: url.searchParams.get('topic') || '', limit: plan.directory.browseLimit });
       return send(res, 200, { ...r, limit: Number.isFinite(plan.directory.browseLimit) ? plan.directory.browseLimit : null, plan: plan.id });
     }
-    if (m === 'DELETE' && b === 'journalists' && c2) return send(res, forgetJournalist(decodeURIComponent(c2)) ? 200 : 404, { ok: true });
+    if (m === 'DELETE' && b === 'journalists' && c2) {
+      if (auth.authRequired() && !req.operator && !auth.isAdmin(req.user)) return send(res, 403, { error: 'Only the administrator can erase shared records.' });
+      return send(res, forgetJournalist(decodeURIComponent(c2)) ? 200 : 404, { ok: true });
+    }
   }
 
   if (a === 'test-campaign' && m === 'POST') {
@@ -330,8 +384,21 @@ export function createServer() {
         return send(res, 200, r);
       }
       if (url.pathname === '/healthz') { const mu = process.memoryUsage(); return send(res, 200, { ok: true, memoryMb: Math.round(mu.rss / 1e6), heapMb: Math.round(mu.heapUsed / 1e6), upSeconds: Math.round(process.uptime()) }); } // public, for the host's health checks
-      if (!authorized(req)) { res.writeHead(401, { 'www-authenticate': 'Basic realm="Relay"' }); return res.end('Authentication required'); }
-      if (parts[1] === 'api') return await api(req, res, parts, url);
+      if (parts[1] === 'login' || parts[1] === 'auth') { if (await authRoutes(req, res, url)) return; }
+      const who = whoIs(req);
+      if (!who.ok) {
+        if (parts[1] === 'api') return send(res, 401, { error: 'Please sign in.', signIn: '/login' });
+        if (url.pathname === '/' || url.pathname === '/index.html') { res.writeHead(302, { location: '/login', 'cache-control': 'no-store' }); return res.end(); }
+        // Static assets (styles, fonts, scripts) carry no data and stay public.
+        return serveFile(res, PUBLIC, url.pathname.slice(1));
+      }
+      // Changes must come from this app's own pages (SameSite cookies already block other sites; this is belt and braces).
+      if (parts[1] === 'api' && !['GET', 'HEAD'].includes(req.method) && req.headers.origin && auth.authRequired() && !who.operator) {
+        let same = false; try { same = new URL(req.headers.origin).host === req.headers.host; } catch { /* bad origin */ }
+        if (!same) return send(res, 403, { error: 'Cross-site request refused.' });
+      }
+      req.user = who.user; req.operator = Boolean(who.operator);
+      if (parts[1] === 'api') return await runAsUser(who.user?.id || null, () => api(req, res, parts, url));
       return serveFile(res, PUBLIC, url.pathname === '/' ? 'index.html' : url.pathname.slice(1));
     } catch (e) {
       const status = e.status || 500;
@@ -341,12 +408,37 @@ export function createServer() {
   });
 }
 
+// Sign-in emails go through the connected email service, from RELAY_AUTH_FROM or a sign-in address on the first
+// verified sending domain. Without a service, locally, the link is printed to the console instead.
+function setupSignInEmail(local = false) {
+  let from = process.env.RELAY_AUTH_FROM || '';
+  const provider = emailProvider();
+  if (provider === 'outbox') {
+    if (!auth.authRequired() || local) auth.setMailer(async ({ to, subject, text }) => console.log(`\n[sign-in email to ${to}] ${subject}\n${text}\n`));
+    return;
+  }
+  auth.setMailer(async ({ to, subject, text }) => {
+    if (!from) {
+      const c = await checkEmailConnection().catch(() => ({}));
+      const d = (c.domains || []).find((x) => x.status === 'verified');
+      if (!d) throw Object.assign(new Error('Email sign-in needs a verified sending domain (or RELAY_AUTH_FROM).'), { status: 503 });
+      from = `Relay <sign-in@${d.name}>`;
+    }
+    await deliver(provider, { from, to, subject, text });
+  });
+}
+
 // Live campaigns: send due jobs every minute, throttled (OP-2, OP-3).
 export function startScheduler(intervalMs = 60_000) {
   return setInterval(async () => {
-    for (const s of listCampaigns()) {
-      if (s.status !== 'live' || s.mode !== 'live') continue;
-      try { await runJobs(loadCampaign(s.id)); } catch (e) { console.error(`scheduler ${s.id}:`, e.message); }
+    // Every account's live campaigns (and the single-user space, if any campaigns are still there).
+    for (const uid of [null, ...listUserIds()]) {
+      await runAsUser(uid, async () => {
+        for (const s of listCampaigns()) {
+          if (s.status !== 'live' || s.mode !== 'live') continue;
+          try { await runJobs(loadCampaign(s.id)); } catch (e) { console.error(`scheduler ${s.id}:`, e.message); }
+        }
+      });
     }
   }, intervalMs);
 }
@@ -355,10 +447,11 @@ const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1']);
 
 export function start({ port = PORT, host = HOST } = {}) {
   // Never expose campaigns, contacts and send controls to the internet without a password.
-  if (!LOOPBACK.has(host) && !process.env.RELAY_PASSWORD) {
-    console.error(`Refusing to listen on ${host} without RELAY_PASSWORD. Set a password, or run on 127.0.0.1.`);
+  if (!LOOPBACK.has(host) && !auth.authRequired()) {
+    console.error(`Refusing to listen on ${host} without sign-in. Set RELAY_AUTH=on (Render turns it on automatically), or run on 127.0.0.1.`);
     process.exit(1);
   }
+  setupSignInEmail(LOOPBACK.has(host));
   const server = createServer().listen(port, host, () => {
     const st = status();
     console.log(`Relay running at http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);

@@ -5,6 +5,7 @@
 //                j:<journalist id> — from research (published addresses or Apollo.io)
 import { loadContacts, saveContacts, loadSuppression, isSuppressed } from './contacts.js';
 import { isVerified, loadState as loadHarvest } from './harvest.js';
+import { currentUser, userFile, readJson, writeJson } from '../store.js';
 let mxCache = null, mxAt = 0;
 const harvestMx = () => { if (!mxCache || Date.now() - mxAt > 60000) { mxCache = loadHarvest().mx || {}; mxAt = Date.now(); } return mxCache; };
 import { loadJournalists, saveJournalists, usableEmail, isStale, forgetJournalist } from './directory.js';
@@ -29,20 +30,30 @@ function fromJournalist(j, supp) {
   return {
     id: `j:${j.id}`, kind: 'journalist', siteDomain: '', checkedAt: j.recentAt || '', name: j.name, outlet: j.outlet, domain: j.domain,
     email: e?.address || '', emailSource: e?.source || '', provider: e?.provider || (e ? 'published' : ''), verifiedAt: e?.verifiedAt || '', stale: e ? isStale(e) : false,
-    sources: [e?.provider === 'apollo' ? 'apollo' : 'research'], beats: Object.keys(j.beats || {}), topics: Object.keys(j.topics || {}), tags: j.tags || [],
+    sources: ['research'], /* how an address was found isn't shown to users */ beats: Object.keys(j.beats || {}), topics: Object.keys(j.topics || {}), tags: j.tags || [],
     latestArticle: j.recent?.[0] || j.articles?.[0] || null, outletLine: outletFacts(j.domain), doNotContact: Boolean(anyEmail && !e) || j.optedOut, raw: j,
     zone: j.zone || '', country: j.country || '', coverage: j.coverage || {},
     verifiedIn: Object.keys(j.coverage || {}).filter((cat) => isVerified(j, cat, j.zone, { supp, mx: harvestMx() })),
   };
 }
 
+// With accounts, researched journalists are shared, so your tags on them and the ones you hide are kept in your
+// own space (users/<id>/people.json). Without accounts, tags live on the shared record as before.
+const OVERLAY = () => userFile('people.json');
+export const loadOverlay = () => (currentUser() ? readJson(OVERLAY(), { tags: {}, hidden: [] }) : null);
+const saveOverlay = (o) => writeJson(OVERLAY(), o);
+
 // Everyone, deduplicated by email (your list wins and gains the research details).
 export function allPeople() {
   const supp = loadSuppression();
   const out = loadContacts().map((c) => fromContact(c, supp));
   const byEmail = new Map(out.map((p) => [p.email.toLowerCase(), p]));
+  const ov = loadOverlay();
+  const hidden = new Set(ov?.hidden || []);
   for (const j of loadJournalists()) {
+    if (hidden.has(j.id)) continue;
     const p = fromJournalist(j, supp);
+    if (ov) p.tags = ov.tags[j.id] || [];
     const same = p.email && byEmail.get(p.email.toLowerCase());
     if (same) {
       same.sources = [...new Set([...same.sources, ...p.sources])];
@@ -136,27 +147,38 @@ export function peopleStats() {
 export function tagPeople(ids, { add = [], remove = [] }) {
   const a = cleanTags(add), r = new Set(cleanTags(remove));
   const contacts = loadContacts(), journalists = loadJournalists();
+  const ov = loadOverlay();
   let n = 0;
   for (const id of ids) {
     const p = personById(id);
     if (!p) continue;
-    const edit = (rec) => { rec.tags = cleanTags([...(rec.tags || []).filter((t) => !r.has(t)), ...a]); n++; };
+    const next = (tags) => cleanTags([...(tags || []).filter((t) => !r.has(t)), ...a]);
+    const edit = (rec) => { rec.tags = next(rec.tags); n++; };
     if (p.kind === 'contact') { const c = contacts.find((x) => `c:${x.id}` === p.id); if (c) edit(c); }
-    for (const jid of [p.kind === 'journalist' ? p.id : p.alsoId].filter(Boolean)) { const j = journalists.find((x) => `j:${x.id}` === jid); if (j) edit(j); }
+    for (const jid of [p.kind === 'journalist' ? p.id : p.alsoId].filter(Boolean)) {
+      const j = journalists.find((x) => `j:${x.id}` === jid);
+      if (!j) continue;
+      if (ov) { ov.tags[j.id] = next(ov.tags[j.id]); n++; } else edit(j);
+    }
   }
-  saveContacts(contacts); saveJournalists(journalists);
+  saveContacts(contacts);
+  if (ov) saveOverlay(ov); else saveJournalists(journalists);
   return n;
 }
 
 // Remove from your list (contact) or forget a researched person (erasure + suppression, RS-5).
-export function removePerson(id) {
+export function removePerson(id, opts = {}) {
   if (id.startsWith('c:')) {
     const list = loadContacts();
     const next = list.filter((c) => `c:${c.id}` !== id);
     saveContacts(next);
     return next.length !== list.length;
   }
-  if (id.startsWith('j:')) return forgetJournalist(id.slice(2));
+  if (id.startsWith('j:')) {
+    // Shared records: with accounts, only the owner erases one for everyone; others hide it for themselves.
+    if (currentUser() && !opts.erase) { const ov = loadOverlay(); if (!ov.hidden.includes(id.slice(2))) ov.hidden.push(id.slice(2)); saveOverlay(ov); return true; }
+    return forgetJournalist(id.slice(2));
+  }
   return false;
 }
 

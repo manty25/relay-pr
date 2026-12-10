@@ -188,6 +188,43 @@ to see those people with their evidence article. **Run now** starts a run, and y
 A campaign in a new sector adds its sector automatically. Standard shows the first 50 researched journalists;
 set `RELAY_PLAN=pro` to see the whole database.
 
+### Accounts and sign-in
+
+On a deployment (Render sets `RENDER=true`, or set `RELAY_AUTH=on`), everyone signs in. There are two ways:
+- **Continue with Google.** Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Create them in Google Cloud Console →
+  APIs & Services → Credentials → OAuth client ID → Web application, with the authorized redirect URI
+  `https://<your Relay address>/auth/google/callback`. Relay uses state and PKCE, and accepts only verified Google
+  emails.
+- **Email.** Relay emails a 6-digit code and a one-click link through your email service. Each works once and
+  expires after 15 minutes, and an address is locked after 5 wrong codes. The sender is `RELAY_AUTH_FROM`, or
+  `sign-in@` on your first verified Resend domain.
+
+**What's private and what's shared.** Each account has its own campaigns, imported contact list, tags and activity
+log. Shared across accounts:
+- the research database (researched journalists, outlets, daily research);
+- do-not-contact opt-outs;
+- 30-day pitch history, so no journalist is pitched twice in a month by different users.
+
+On shared journalists, users can **Hide** someone for themselves; only the administrator can **Forget**
+(erase) a record for everyone.
+
+**The administrator** is `RELAY_OWNER_EMAIL`, or else the first account created. The campaigns and contact list
+from before accounts existed move to that account the first time they sign in. More admins can be listed in
+`RELAY_ADMIN_EMAILS`. The administrator sees **Database status** on the Journalists page:
+- size and growth;
+- addresses and how they were found;
+- verified journalists by region;
+- records needing a re-check;
+- the daily research schedule and category coverage, with Run now and category controls.
+
+Users never see where addresses came from.
+
+**Limiting sign-ups.** Set `RELAY_ALLOWED_EMAILS` to a comma-separated list of addresses and/or `@domains`.
+
+**Sessions** are 30-day HttpOnly, SameSite=Lax cookies, and only hashes of them are stored. Changes from other
+sites are refused. `RELAY_PASSWORD` still works over HTTP Basic as operator access to the API, and acts as the
+owner. Links in emails use `RELAY_PUBLIC_URL` (or Render's own address), never the request's Host header.
+
 ### Sending email
 
 Pitches go out through Resend, Postmark or SendGrid, from the sender address you set on the campaign's Launch tab.

@@ -39,3 +39,11 @@ services:
         sync: false
       - key: ELEVENLABS_API_KEY     # optional: natural female voice for the voice interview
         sync: false
+      - key: GOOGLE_CLIENT_ID       # optional: "Continue with Google" sign-in
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: RELAY_OWNER_EMAIL      # the administrator's email (else the first account)
+        sync: false
+      - key: RELAY_ALLOWED_EMAILS   # optional: limit sign-ups, e.g. "@yourcompany.com, someone@else.com"
+        sync: false

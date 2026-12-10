@@ -1,8 +1,8 @@
 // Contacts, suppression list (TG-5, OP-7) and pitch history (TG-6).
-import { readJson, writeJson, globalFile } from '../store.js';
+import { readJson, writeJson, globalFile, userFile } from '../store.js';
 import { parseCsv, csvEscape, isEmail, slug, id, isValidTimeZone } from '../util.js';
 
-const CONTACTS = () => globalFile('contacts.json');
+const CONTACTS = () => userFile('contacts.json'); // your own list: per account
 const SUPPRESSION = () => globalFile('suppression.json');
 const HISTORY = () => globalFile('pitch-history.json');
 

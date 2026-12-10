@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const APP_ROOT = path.resolve(here, '..');
@@ -11,6 +12,19 @@ export function dataDir() {
 }
 
 export function ensureDir(p) { fs.mkdirSync(p, { recursive: true }); return p; }
+
+// Accounts: each request (and the background work it starts) runs as one user. Their campaigns, contact list
+// and audit log live under users/<id>/; the research directory, caches, suppression and pitch history are shared.
+// Without a user (local single-user mode) everything lives at the top of the data directory, as before.
+const scope = new AsyncLocalStorage();
+export const runAsUser = (uid, fn) => scope.run({ uid: uid || null }, fn);
+export const currentUser = () => scope.getStore()?.uid || null;
+export const userRoot = (uid = currentUser()) => (uid ? path.join(dataDir(), 'users', uid) : dataDir());
+export const userFile = (name) => path.join(userRoot(), name);
+export function listUserIds() {
+  const dir = path.join(dataDir(), 'users');
+  return fs.existsSync(dir) ? fs.readdirSync(dir).filter((x) => /^u_[a-z0-9]+$/i.test(x)) : [];
+}
 
 export function readJson(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
@@ -29,7 +43,7 @@ export function writeText(file, text) {
   return file;
 }
 
-export const campaignDir = (cid) => path.join(dataDir(), 'campaigns', cid);
+export const campaignDir = (cid) => path.join(userRoot(), 'campaigns', cid);
 export const campaignFile = (cid) => path.join(campaignDir(cid), 'campaign.json');
 
 export function saveCampaign(c) {
@@ -57,7 +71,7 @@ export function loadCampaign(cid) {
 }
 
 export function listCampaigns() {
-  const dir = path.join(dataDir(), 'campaigns');
+  const dir = path.join(userRoot(), 'campaigns');
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir)
     .map((cid) => readJson(path.join(dir, cid, 'campaign.json'), null))
@@ -77,12 +91,12 @@ export function deleteCampaign(cid) {
 
 // Append-only audit log of outbound actions (OP-8). Never contains secrets (OP-10).
 export function audit(entry) {
-  const file = path.join(ensureDir(dataDir()), 'audit.log');
+  const file = path.join(ensureDir(userRoot()), 'audit.log');
   fs.appendFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n');
 }
 
 export function readAudit(filter = () => true, limit = 500) {
-  const file = path.join(dataDir(), 'audit.log');
+  const file = path.join(userRoot(), 'audit.log');
   if (!fs.existsSync(file)) return [];
   return fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean)
     .map((l) => { try { return JSON.parse(l); } catch { return null; } })

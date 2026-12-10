@@ -3,7 +3,7 @@
 // journalist's reply and calls /webhooks/resend; Relay verifies the signature, fetches the message, sorts it,
 // logs it on the right journalist (opt-outs honoured, follow-ups stopped) and forwards it to your inbox.
 import crypto from 'node:crypto';
-import { readJson, writeJson, globalFile, saveCampaign, audit } from '../store.js';
+import { readJson, writeJson, globalFile, saveCampaign, audit, currentUser, runAsUser } from '../store.js';
 import { isEmail } from '../util.js';
 import { deliver } from './email.js';
 
@@ -25,7 +25,7 @@ export function replyAddressFor(c, targetId) {
   let token = Object.entries(idx.tokens).find(([, v]) => v.campaignId === c.id && v.targetId === targetId)?.[0];
   if (!token) {
     token = crypto.randomBytes(8).toString('base64url').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10).padEnd(10, '0');
-    idx.tokens[token] = { campaignId: c.id, targetId, at: new Date().toISOString() };
+    idx.tokens[token] = { campaignId: c.id, targetId, uid: currentUser(), at: new Date().toISOString() };
     writeJson(INDEX(), idx);
   }
   return `r-${token}@${domain}`;
@@ -94,6 +94,11 @@ export async function handleInbound(event, { loadCampaign, logReply, classify = 
   const tokens = [...(d.to || []), ...(d.cc || [])].map(addrOf).map((a) => a.match(new RegExp(`^r-([a-z0-9]{6,20})@${domain.replace(/[.]/g, '\\.')}$`))?.[1]).filter(Boolean);
   const hit = tokens.map((t) => idx.tokens[t]).find(Boolean);
   if (!hit) return { ignored: 'not addressed to a Relay reply address' };
+  // The campaign belongs to the account that sent the pitch.
+  return runAsUser(hit.uid || null, () => logInbound(event, d, emailId, hit, { loadCampaign, logReply, classify, fetchImpl, send }));
+}
+
+async function logInbound(event, d, emailId, hit, { loadCampaign, logReply, classify, fetchImpl, send }) {
   const c = loadCampaign(hit.campaignId);
   if (!c) return { ignored: 'campaign no longer exists' };
   const t = c.targets.find((x) => x.id === hit.targetId);
@@ -119,6 +124,7 @@ export async function handleInbound(event, { loadCampaign, logReply, classify = 
     Object.assign(ev, { auto: true, message });
   }
   saveCampaign(c);
+  const idx = loadIndex();
   idx.processed[emailId || `${hit.targetId}:${Date.now()}`] = { campaignId: c.id, at: new Date().toISOString() };
   writeJson(INDEX(), idx);
 

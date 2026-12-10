@@ -27,6 +27,7 @@ async function api(path, opts = {}) {
     body: opts.body === undefined ? undefined : typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body),
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && data.signIn) { location.href = `/login?next=${encodeURIComponent(`/${location.hash}`)}`; throw new Error('Please sign in.'); }
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
 }
@@ -519,11 +520,11 @@ function researchPanel(c, r) {
   if (r.status === 'running') {
     const p = r.progress || {};
     title = 'Researching journalists…';
-    sub = p.step === 'apollo' ? 'Looking up missing addresses in Apollo.io…' : `${p.outletsDone || 0} of ${p.outlets || '…'} outlets checked · ${p.withEmail || 0} reporters with a published address so far`;
+    sub = p.step === 'apollo' ? 'Looking up missing addresses…' : `${p.outletsDone || 0} of ${p.outlets || '…'} outlets checked · ${p.withEmail || 0} reporters with an address so far`;
     meter = h('div', { class: 'meter' }, h('span', { style: `width:${p.outlets ? Math.round((p.outletsDone / p.outlets) * 100) : 5}%` }));
   } else if (r.status === 'done') {
     title = `${r.withEmail} reporters with published addresses`;
-    const ap = r.apollo ? ` · Apollo.io: ${r.apollo.revealed} verified address${r.apollo.revealed === 1 ? '' : 'es'} for ${r.apollo.credits} credit${r.apollo.credits === 1 ? '' : 's'}` : '';
+    const ap = '';
     sub = `${r.reporters} reporters across ${r.outlets} outlets, ${r.deskAddresses} desk addresses, ${r.pagesFetched} pages in ${r.seconds}s${r.blockedByRobots ? ` · ${r.blockedByRobots} pages skipped at the site’s request` : ''}${ap}. Saved to your directory.`;
     action = c.jobs?.length ? null : h('button', { class: 'btn ghost sm', type: 'button', onclick: (e) => start(e.currentTarget) }, pro ? 'Re-check addresses' : 'Search again');
   } else if (r.status === 'failed') {
@@ -640,7 +641,7 @@ async function openCard(id, campaignId, { refresh = false } = {}) {
       p.recentVia ? h('div', { class: 'small muted', style: 'margin-top:8px' }, VIA[p.recentVia] || '') : null),
     h('section', { class: 'cardsec' }, h('h4', {}, 'Contact'),
       h('div', { style: 'margin-top:10px' }, p.email || h('span', { class: 'muted' }, 'No address yet')),
-      h('div', { class: 'small muted' }, p.sources.includes('list') ? 'From your uploaded list' : p.provider === 'apollo' ? 'Via Apollo.io (verified)' : p.emailSource ? h('span', {}, 'Published by the outlet: ', h('a', { href: p.emailSource, target: '_blank', rel: 'noopener' }, 'source ↗')) : p.kind === 'desk' ? 'Outlet desk / test address' : '', p.verifiedAt ? ` · verified ${p.verifiedAt.slice(0, 10)}` : ''),
+      h('div', { class: 'small muted' }, p.sources.includes('list') ? 'From your uploaded list' : p.kind === 'desk' ? 'Outlet desk / test address' : p.email ? 'Found and verified by Relay' : '', p.verifiedAt && !p.sources.includes('list') ? ` · checked ${p.verifiedAt.slice(0, 10)}` : ''),
       Object.keys(p.social || {}).length ? h('div', { class: 'src', style: 'margin-top:8px' }, ...Object.entries(p.social).map(([k, v]) => badge(`${k}: ${v}`))) : null,
       p.profileUrl ? h('div', { class: 'small', style: 'margin-top:6px' }, h('a', { href: p.profileUrl, target: '_blank', rel: 'noopener' }, 'Author page ↗')) : null)].filter(Boolean));
 }
@@ -648,10 +649,10 @@ async function openCard(id, campaignId, { refresh = false } = {}) {
 // ---- campaign media list: a pick list over Relay's recommendations + your whole database ----
 const SRC = {
   import: ['Your list', 'acc'], list: ['Your list', 'acc'], directory: ['Researched', 'ok'], research: ['Researched', 'ok'],
-  apollo: ['Apollo.io', ''], 'directory-desk': ['Outlet desk', ''], demo: ['Test desk', ''],
+  'directory-desk': ['Outlet desk', ''], demo: ['Test desk', ''],
 };
 const keyOf = (t) => (t.source === 'import' ? `c:${t.id}` : t.source === 'directory' ? `j:${t.directoryId}` : `t:${t.id}`);
-const srcOf = (t) => (t.demo ? 'demo' : t.source === 'directory' && t.emailProvider === 'apollo' ? 'apollo' : t.source || 'import');
+const srcOf = (t) => (t.demo ? 'demo' : t.source || 'import');
 const ROLE_LABEL = { exclusive: 'Exclusive', backup: 'Backup', embargo: 'Embargo', launch: 'Launch' };
 const roleOf = (t) => (/^exclusive_backup/.test(t.role) ? 'backup' : t.role);
 
@@ -686,7 +687,7 @@ async function media(c) {
           h('div', { class: 'small muted' }, t.demo ? 'News desk' : t.outlet, t.outletLine ? h('span', {}, ` · ${shortLine(t.outletLine).split(' · ').slice(0, 2).join(' · ')}`) : null),
           t.recentArticle && !t.demo ? h('div', { class: 'small lastwrote' }, `Wrote${t.recentArticle.date ? ` ${fmt.rel(t.recentArticle.date)}` : ''}: “${t.recentArticle.title.slice(0, 70)}”`) : null),
         h('td', {}, h('div', { class: 'small' }, t.email), h('div', { class: 'src' }, badge(sl, sk), t.manual ? badge('Added by you') : null,
-          t.emailProvider === 'apollo' ? null : t.emailSource ? h('a', { href: t.emailSource, target: '_blank', rel: 'noopener' }, 'source ↗') : null)),
+          null)),
         h('td', {}, roleSel),
         h('td', { class: 'num' }, t.score),
         h('td', { class: 'muted small' }, fitChip(c.tailoring?.byTarget?.[t.id]?.email === t.email ? c.tailoring.byTarget[t.id] : null), fitChip(c.tailoring?.byTarget?.[t.id]) ? h('div', { style: 'margin-top:4px' }, c.tailoring.byTarget[t.id].angle || t.reason) : t.reason));
@@ -768,7 +769,7 @@ async function openAddJournalists(c) {
   const addBtn = h('button', { class: 'btn acc', type: 'button', disabled: true, onclick: async (e) => { await busy(e.currentTarget, 'Adding…', () => api(`campaigns/${c.id}`, { method: 'PATCH', body: { selection: { add: [...st.picked] } } })); closeOverlay(); toast(`Added ${st.picked.size} journalist${st.picked.size === 1 ? '' : 's'}`); route(); } }, 'Add selected');
   const tagSel = h('select', { 'aria-label': 'Tag' });
   const coverSel = h('select', { 'aria-label': 'Topic' });
-  const srcSel = h('select', { 'aria-label': 'Source' }, ...[['', 'Everyone'], ['list', 'Your list'], ['research', 'Researched'], ['apollo', 'Apollo.io']].map(([v, l]) => h('option', { value: v }, l)));
+  const srcSel = h('select', { 'aria-label': 'Source' }, ...[['', 'Everyone'], ['list', 'Your list'], ['research', 'Researched']].map(([v, l]) => h('option', { value: v }, l)));
   const q = h('input', { type: 'search', placeholder: 'Search by name, outlet, country, beat or tag', 'aria-label': 'Search journalists' });
   const selectAll = h('button', { class: 'link', type: 'button' }, 'Select all shown');
   let rows = [];
@@ -782,7 +783,7 @@ async function openAddJournalists(c) {
     rows = r.rows;
     list.replaceChildren(...[...(rows.length ? rows.map((x) => {
       const box = h('input', { type: 'checkbox', checked: x.inCampaign || st.picked.has(x.id), disabled: x.inCampaign || !x.email, onchange: (e) => { e.target.checked ? st.picked.add(x.id) : st.picked.delete(x.id); upd(); } });
-      const s = x.sources.includes('list') ? SRC.list : x.sources.includes('apollo') ? SRC.apollo : SRC.research;
+      const s = x.sources.includes('list') ? SRC.list : SRC.research;
       return h('li', {}, h('label', { class: 'pickrow' }, box,
         h('span', {}, h('span', { class: 'o' }, x.name), h('span', { class: 'small muted' }, ` · ${x.outlet}`), ' ', h('button', { class: 'link', type: 'button', onclick: (e) => { e.preventDefault(); e.stopPropagation(); openCard(x.id, c.id); } }, 'Details'),
           x.outletLine ? h('div', { class: 'small muted' }, shortLine(x.outletLine)) : null,
@@ -836,7 +837,8 @@ async function viewJournalists() {
   knowledge ||= await api('knowledge').catch(() => ({ topics: [] }));
   const params = new URLSearchParams(location.hash.split('?')[1] || '');
   const show = params.get('show') || 'active';
-  const [data, plan, campaigns, arts, hv] = await Promise.all([api(`people?${params}`), api('plan'), loadList(), api('people/articles').catch(() => null), api('harvest').catch(() => null)]);
+  const [data, plan, campaigns, arts, db] = await Promise.all([api(`people?${params}`), api('plan'), loadList(), api('people/articles').catch(() => null), isAdmin() ? api('admin/database').catch(() => null) : null]);
+  const hv = db ? { coverage: db.coverage, running: db.research.running } : null;
   const pro = plan.current === 'pro';
   const sel = new Set();
   const setParam = (k, v) => { const p = new URLSearchParams(params); if (v) p.set(k, v); else p.delete(k); location.hash = `#/journalists?${p}`; };
@@ -867,7 +869,7 @@ async function viewJournalists() {
   }, 3000); };
   drawArts(arts);
   if (arts?.running) pollArts();
-  const srcChips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Source' }, ...[['', `All ${data.stats.total}`], ['list', `Your list ${data.stats.list}`], ['research', `Researched ${data.stats.research}`], ['apollo', `Apollo.io ${data.stats.apollo}`]]
+  const srcChips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Source' }, ...[['', `All ${data.stats.total}`], ['list', `Your list ${data.stats.list}`], ['research', `Researched ${data.stats.research}`]]
     .map(([v, l]) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String((params.get('source') || '') === v && show !== 'dnc'), onclick: () => { const p = new URLSearchParams(params); p.delete('show'); if (v) p.set('source', v); else p.delete('source'); location.hash = `#/journalists?${p}`; } }, l)),
     h('button', { type: 'button', class: 'chip', 'aria-pressed': String(show === 'dnc'), onclick: () => setParam('show', show === 'dnc' ? '' : 'dnc') }, `Do not contact ${data.stats.doNotContact}`));
   const tagSel = h('select', { 'aria-label': 'Tag', onchange: (e) => setParam('tag', e.target.value) });
@@ -879,9 +881,10 @@ async function viewJournalists() {
   const catLabel = (id) => hv?.coverage.rows.find((r) => r.id === id)?.label || coverLabel(id);
   const ZONE = { us: 'US', eu: 'EU' };
 
-  // Daily research: verified people per category and region, against the target.
-  const research = hv ? (() => {
-    const cov = hv.coverage, goal = cov.target;
+  const fig = (c, n, d) => h('div', { class: 'fig' }, h('div', { class: 'c' }, c), h('div', { class: 'n' }, fmt.n(n)), d ? h('div', { class: 'd' }, d) : null);
+  // Admin only: the state of the shared journalist database and the daily research that fills it.
+  const research = db ? (() => {
+    const J = db.journalists, R = db.research, cov = db.coverage, goal = cov.target;
     const cell = (r, z) => {
       const n = r[z], pct = Math.min(100, Math.round((n / goal) * 100));
       return h('td', {}, h('a', { href: `#/journalists?zone=${z}&verified=${encodeURIComponent(r.id)}`, class: 'covcell', title: `Show the ${n} verified ${ZONE[z]} journalists for ${r.label}` },
@@ -892,23 +895,30 @@ async function viewJournalists() {
     const addInput = h('input', { type: 'text', placeholder: 'Add a category, e.g. Veterinary care', 'aria-label': 'New research category' });
     const addCat = async () => { if (!addInput.value.trim()) return addInput.focus(); await api('harvest/categories', { method: 'POST', body: { add: { label: addInput.value.trim() } } }); toast(`Added ${addInput.value.trim()} — the next daily run researches it`); viewJournalists(); };
     addInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') addCat(); });
-    const last = hv.runs[0];
-    const statusLine = hv.running ? `Researching now${hv.running.of ? ` — ${hv.running.done || 0} of ${hv.running.of} category searches done` : ''}…`
-      : hv.enabled ? `Runs daily at ${String(hv.hourUtc).padStart(2, '0')}:00 UTC · next ${fmt.dt(hv.nextRunAt)}` : 'Daily runs are off here (they run on your Render deployment). You can still run one now.';
-    return h('details', { class: 'more research', open: params.get('verified') ? null : true },
-      h('summary', {}, `Daily research — ${cov.complete} of ${cov.rows.length} categories at ${goal} US + ${goal} EU`, h('span', { class: 'muted small' }, ` — verified: a working address and a bylined article on the topic in the last 2 years`)),
-      h('div', { class: 'stack', style: 'margin-top:12px;gap:12px' },
-        h('div', { class: 'spread', style: 'align-items:center;gap:12px' },
-          h('span', { class: 'small' }, statusLine, last ? h('span', { class: 'muted' }, ` · last run ${fmt.rel(last.startedAt)}${last.interrupted ? ' (interrupted by a restart)' : `: +${last.verifiedGained} verified`}`) : ''),
+    const last = R.lastRun;
+    const runLine = R.running ? `Researching now${R.running.of ? ` — ${R.running.done || 0} of ${R.running.of} searches done` : ''}…`
+      : R.enabled ? `Runs daily at ${String(R.hourUtc).padStart(2, '0')}:00 UTC · next ${fmt.dt(R.nextRunAt)}` : 'Daily runs are off on this server. You can still run one now.';
+    const n = (x) => fmt.n(x || 0);
+    return h('details', { class: 'more dbstatus', open: params.get('verified') ? null : true },
+      h('summary', {}, 'Database status', h('span', { class: 'muted small' }, ` — admin only · ${n(J.total)} journalists, ${n(J.withAddress)} with an address, ${n(J.verifiedForACategory)} verified`)),
+      h('div', { class: 'dbbody' },
+        h('div', { class: 'statrow dbstats' },
+          fig('In the database', J.total, `+${n(J.added7d)} this week · +${n(J.added30d)} in 30 days`),
+          fig('With an address', J.withAddress, `${n(J.addressFoundBy.published)} published · ${n(J.addressFoundBy.emailService)} via ${db.emailService.name}`),
+          fig('Verified', J.verifiedForACategory, `recent article on a category · US ${n(J.byRegion.us)} · EU ${n(J.byRegion.eu)}`),
+          fig('Need re-checking', J.needRecheck, `address checked over 12 months ago · ${n(db.doNotContact)} do not contact`)),
+        h('p', { class: 'small muted' }, `Address discovery runs in the background and isn’t shown to users. Last 30 days: ${n(J.addressesFound30d.published)} found on outlets’ own pages, ${n(J.addressesFound30d.emailService)} from ${db.emailService.name}${db.emailService.connected ? '' : ' (not connected)'}. ${n(J.withSocialProfiles)} journalists have social profiles; ${n(db.outlets.total)} outlets on record.`),
+        h('div', { class: 'spread dbrun' },
+          h('div', {}, h('div', { class: 't' }, 'Daily research'), h('div', { class: 'small muted' }, runLine, last ? ` · last run ${fmt.rel(last.startedAt)}${last.interrupted ? ' (interrupted by a restart)' : `: +${last.verifiedGained} verified`}` : '', ` · +${n(R.gained7d)} verified this week · ${cov.complete} of ${cov.rows.length} categories at ${goal} US + ${goal} EU`)),
           h('div', { class: 'row', style: 'gap:8px' },
-            h('div', { style: 'width:260px' }, addInput), h('button', { class: 'btn ghost sm', type: 'button', onclick: addCat }, 'Add'),
-            h('button', { class: 'btn sm', type: 'button', disabled: Boolean(hv.running), onclick: (e) => busy(e.currentTarget, 'Starting…', () => api('harvest/run', { method: 'POST', body: {} })).then(() => { toast('Research started — this page updates as it goes'); setTimeout(viewJournalists, 1500); }) }, hv.running ? 'Running…' : 'Run now'))),
+            h('div', { style: 'width:240px' }, addInput), h('button', { class: 'btn ghost sm', type: 'button', onclick: addCat }, 'Add'),
+            h('button', { class: 'btn sm', type: 'button', disabled: Boolean(R.running), onclick: (e) => busy(e.currentTarget, 'Starting…', () => api('harvest/run', { method: 'POST', body: {} })).then(() => { toast('Research started — this page updates as it goes'); setTimeout(viewJournalists, 1500); }) }, R.running ? 'Running…' : 'Run now'))),
         h('div', { class: 'tablewrap' }, h('table', { class: 'covtable' },
           h('thead', {}, h('tr', {}, h('th', {}, 'Category'), h('th', {}, 'US verified'), h('th', {}, 'EU verified'), h('th', {}, ''))),
           h('tbody', {}, ...[...cov.rows].sort((a, b) => a.label.localeCompare(b.label)).map((r) => h('tr', {},
             h('td', {}, h('div', {}, r.label, r.complete ? h('span', { class: 'i-ok' }, ' ✓') : null), h('div', { class: 'small muted' }, r.phrases.join(' · '), r.auto ? ' · added by a campaign' : '')),
             cell(r, 'us'), cell(r, 'eu'),
-            h('td', {}, h('button', { class: 'link', type: 'button', title: `Stop researching ${r.label}`, onclick: async () => { if (!confirm(`Stop researching ${r.label}? People already found stay in your database.`)) return; await api('harvest/categories', { method: 'POST', body: { remove: r.id } }); viewJournalists(); } }, 'Remove')))))))));
+            h('td', {}, h('button', { class: 'link', type: 'button', title: `Stop researching ${r.label}`, onclick: async () => { if (!confirm(`Stop researching ${r.label}? People already found stay in the database.`)) return; await api('harvest/categories', { method: 'POST', body: { remove: r.id } }); viewJournalists(); } }, 'Remove')))))))));
   })() : null;
   if (hv?.running) setTimeout(() => { if (state.view === 'journalists' && !document.querySelector('.bulk:not([hidden])')) viewJournalists(); }, 20000);
 
@@ -925,13 +935,13 @@ async function viewJournalists() {
 
   const head = h('input', { type: 'checkbox', 'aria-label': 'Select all shown', onchange: (e) => { for (const b of document.querySelectorAll('.prow')) { b.checked = e.target.checked; b.checked ? sel.add(b.value) : sel.delete(b.value); } refreshBulk(); } });
   const removeOne = async (p) => {
-    const msg = p.kind === 'contact' ? `Remove ${p.name} from your list?` : `Forget ${p.name}? Their data is deleted and their address is never collected again.`;
+    const erase = isAdmin() && state.me?.accounts;
+    const msg = p.kind === 'contact' ? `Remove ${p.name} from your list?` : erase || !state.me?.accounts ? `Forget ${p.name}? Their data is deleted for everyone and their address is never collected again.` : `Hide ${p.name}? You won’t see them in your list or campaigns.`;
     if (!confirm(msg)) return;
-    await api(`people/${encodeURIComponent(p.id)}`, { method: 'DELETE' }); toast(p.kind === 'contact' ? 'Removed from your list' : 'Forgotten and blocked'); viewJournalists();
+    await api(`people/${encodeURIComponent(p.id)}`, { method: 'DELETE' }); toast(p.kind === 'contact' ? 'Removed from your list' : erase || !state.me?.accounts ? 'Forgotten and blocked' : 'Hidden'); viewJournalists();
   };
-  const fig = (c, n, d) => h('div', { class: 'fig' }, h('div', { class: 'c' }, c), h('div', { class: 'n' }, fmt.n(n)), d ? h('div', { class: 'd' }, d) : null);
   const importPanel = h('details', { class: 'more', open: !data.stats.total },
-    h('summary', {}, 'Import your contact list (CSV)', h('span', { class: 'muted small' }, ' — from Muck Rack, Cision, Apollo or a spreadsheet')),
+    h('summary', {}, 'Import your contact list (CSV)', h('span', { class: 'muted small' }, ' — from Muck Rack, Cision or a spreadsheet')),
     importer(() => viewJournalists()));
   state.primary = { run: () => setParam('q', q.value) };
 
@@ -940,7 +950,7 @@ async function viewJournalists() {
       h('div', { class: 'row' },
         h('a', { class: 'btn ghost sm', href: '/api/people/export.csv?source=list', download: 'my-journalists.csv' }, 'Export your list'),
         pro ? h('a', { class: 'btn ghost sm', href: '/api/people/export.csv', download: 'all-journalists.csv' }, 'Export everyone') : h('a', { class: 'lock', href: '#/plans' }, '🔒 Export researched: Pro'))),
-    h('div', { class: 'statrow' }, fig('Journalists', data.stats.total, 'you can pitch'), fig('From your list', data.stats.list, 'uploaded by you'), fig('Researched', data.stats.research + data.stats.apollo, `incl. ${data.stats.apollo} via Apollo.io`), fig('Need re-checking', data.stats.stale, 'verified over 12 months ago')),
+    h('div', { class: 'statrow' }, fig('Journalists', data.stats.total, 'you can pitch'), fig('From your list', data.stats.list, 'uploaded by you'), fig('Researched', data.stats.research, 'found by Relay'), fig('Need re-checking', data.stats.stale, 'verified over 12 months ago')),
     research,
     params.get('verified') || params.get('zone') ? h('div', { class: 'banner', style: 'margin-top:16px' }, `Showing verified ${ZONE[params.get('zone')] || ''} journalists${params.get('verified') ? ` for ${catLabel(params.get('verified'))}` : ''}: each has a working address and a bylined article on the topic in the last 2 years. `, h('a', { href: '#/journalists' }, 'Show everyone')) : null,
     importPanel,
@@ -953,24 +963,24 @@ async function viewJournalists() {
     data.rows.length ? h('div', { class: 'tablewrap', style: 'margin-top:12px' }, h('table', {},
       h('thead', {}, h('tr', {}, h('th', { class: 'pick' }, head), h('th', {}, 'Journalist'), h('th', {}, 'Address'), h('th', {}, params.get('verified') ? 'Evidence' : 'Covers'), h('th', {}, 'Tags'), h('th', {}, 'Latest piece'), h('th', {}, ''))),
       h('tbody', {}, ...data.rows.map((p) => {
-        const s = p.sources.includes('list') ? SRC.list : p.sources.includes('apollo') ? SRC.apollo : SRC.research;
+        const s = p.sources.includes('list') ? SRC.list : SRC.research;
         return h('tr', {},
           h('td', { class: 'pick' }, h('input', { type: 'checkbox', class: 'prow', value: p.id, 'aria-label': `Select ${p.name}`, onchange: (e) => { e.target.checked ? sel.add(p.id) : sel.delete(p.id); refreshBulk(); } })),
           h('td', {}, h('button', { class: 'namebtn o', type: 'button', onclick: () => openCard(p.id) }, p.name), h('div', { class: 'small muted' }, p.outlet), p.outletLine ? h('div', { class: 'small muted' }, shortLine(p.outletLine)) : null),
           h('td', {}, p.email ? h('div', { class: 'small' }, p.email) : h('span', { class: 'small muted' }, 'No address yet'),
             h('div', { class: 'src' }, badge(s[0], s[1]), p.sources.length > 1 ? badge('+ researched', 'ok') : null, p.stale ? badge('re-check', 'warn') : null,
               p.verifiedIn?.length ? h('span', { class: 'badge ok', title: `Verified for ${p.verifiedIn.map(catLabel).join(', ')}` }, `Verified · ${ZONE[p.zone] || ''}`) : null,
-              p.emailSource && p.provider !== 'apollo' ? h('a', { href: p.emailSource, target: '_blank', rel: 'noopener' }, 'source ↗') : null)),
+              null)),
           h('td', { class: 'small muted' }, params.get('verified') && p.coverage?.[params.get('verified')]
             ? [h('a', { href: p.coverage[params.get('verified')].url, target: '_blank', rel: 'noopener' }, `“${p.coverage[params.get('verified')].title.slice(0, 60)}”`), h('div', {}, fmt.rel(p.coverage[params.get('verified')].date))]
             : [...p.topics, ...p.beats.slice(0, 3)].map(catLabel).join(', ') || '—'),
           h('td', {}, h('div', { class: 'tags' }, ...p.tags.map((t) => h('button', { class: 'badge tagchip', type: 'button', title: `Show everyone tagged ${t}`, onclick: () => setParam('tag', t) }, t)))),
           h('td', { class: 'small' }, p.latestArticle ? [p.latestArticle.url ? h('a', { href: p.latestArticle.url, target: '_blank', rel: 'noopener' }, p.latestArticle.title.slice(0, 64)) : p.latestArticle.title.slice(0, 64), p.latestArticle.date ? h('div', { class: 'muted' }, fmt.rel(p.latestArticle.date)) : null] : arts?.running && !p.checkedAt ? h('span', { class: 'muted' }, 'Looking…') : p.checkedAt ? h('span', { class: 'muted' }, 'None found') : '—'),
-          h('td', {}, h('button', { class: 'link', type: 'button', onclick: () => removeOne(p) }, p.kind === 'contact' ? 'Remove' : 'Forget')));
+          h('td', {}, h('button', { class: 'link', type: 'button', onclick: () => removeOne(p) }, p.kind === 'contact' ? 'Remove' : (isAdmin() || !state.me?.accounts) ? 'Forget' : 'Hide')));
       }))))
       : h('div', { class: 'empty' }, h('h2', {}, data.stats.total || show === 'dnc' ? 'Nobody matches' : 'No journalists yet'), h('p', {}, data.stats.total || show === 'dnc' ? 'Try another search or filter.' : 'Import your contact list above, or build a campaign — Relay researches the reporters who cover your topic and adds them here.')),
     data.hidden > 0 ? h('div', { class: 'banner', style: 'margin-top:20px' }, `${data.hidden} more researched journalists match. Pro shows your whole database. `, h('a', { href: '#/plans' }, 'See plans →')) : null,
-    h('p', { class: 'small muted', style: 'margin-top:20px' }, '“Your list” is what you upload — Relay never changes or shares it. “Researched” journalists come from addresses outlets publish (or Apollo.io, if connected). Tags are yours: use them to group journalists, then add a whole tag to a campaign.'));
+    h('p', { class: 'small muted', style: 'margin-top:20px' }, '“Your list” is what you upload — Relay never changes or shares it. “Researched” journalists are found and kept up to date by Relay. Tags are yours: use them to group journalists, then add a whole tag to a campaign.'));
   refreshBulk();
 }
 
@@ -1333,5 +1343,20 @@ async function route() {
   return viewNew();
 }
 window.addEventListener('hashchange', () => { route(); window.scrollTo(0, 0); });
+// Who's signed in (accounts on deployments); the account menu sits at the right of the header.
+async function loadMe() {
+  try { state.me = await api('me'); } catch { state.me = { user: null, accounts: false, admin: true }; }
+  const u = state.me.user;
+  if (!u) return;
+  const initial = (u.name || u.email).trim()[0].toUpperCase();
+  const menu = h('div', { class: 'acctmenu', hidden: true, role: 'menu' },
+    h('div', { class: 'small' }, h('strong', {}, u.name || u.email), u.name ? h('div', { class: 'muted' }, u.email) : null, state.me.admin ? h('div', { class: 'muted' }, 'Administrator') : null),
+    h('button', { class: 'link', type: 'button', role: 'menuitem', onclick: async () => { await fetch('/auth/logout', { method: 'POST' }); location.href = '/login'; } }, 'Sign out'));
+  const btn = h('button', { class: 'acct', type: 'button', 'aria-label': `Account: ${u.email}`, 'aria-haspopup': 'menu', onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; } },
+    u.picture ? h('img', { src: u.picture, alt: '', referrerpolicy: 'no-referrer' }) : initial);
+  document.addEventListener('click', () => { menu.hidden = true; });
+  $('.navr').append(h('div', { class: 'acctwrap' }, btn, menu));
+}
+const isAdmin = () => state.me?.admin !== false;
 loadStatus();
-route();
+loadMe().then(route);
