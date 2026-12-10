@@ -296,6 +296,7 @@ async function viewCampaign(id, tab = 'overview') {
   state.primary = primaryFor(c);
   body.append(await ({ overview, assets, media, launch, results }[tab] || overview)(c));
   watchResearch(c, tab);
+  watchTailoring(c);
   // Phones: the next step is always one thumb away.
   const p = state.primary;
   main.firstChild.classList.add('has-mbar');
@@ -406,14 +407,24 @@ function assets(c) {
       const body = h('textarea', { rows: 14, 'aria-label': 'Pitch body' });
       const count = h('div', { class: 'counter' });
       const meta = h('p', { class: 'small muted' });
+      const why = h('div', { class: 'why' });
       const rows = all.map((p, i) => h('tr', { tabindex: 0, style: 'cursor:pointer', onclick: () => show(i), onkeydown: (e) => { if (e.key === 'Enter') show(i); } },
-        h('td', {}, h('span', { class: 'o' }, p.outlet)), h('td', { class: 'muted' }, p.stage.replace(/_/g, ' ') + (p.conditional ? ' (if declined)' : ''))));
-      const upd = () => { const w = body.value.trim().split(/\s+/).length; count.textContent = `${w}/200 words · subject ${subj.value.length}/60`; count.classList.toggle('over', w > 200 || subj.value.length > 60); };
+        h('td', {}, h('span', { class: 'o' }, p.outlet)), h('td', { class: 'muted' }, p.stage.replace(/_/g, ' ') + (p.conditional ? ' (if declined)' : '')), h('td', {}, p.kind === 'follow_up' ? null : fitChip(p.fit))));
+      const upd = () => { const w = body.value.trim().split(/\s+/).length; count.textContent = `${w} words (aim for under 150; max 200) · subject ${subj.value.length}/60`; count.classList.toggle('over', w > 200 || subj.value.length > 60); };
       function show(i) {
         cur = i; const p = all[i];
         rows.forEach((r, k) => r.classList.toggle('sel', k === i));
         subj.value = p.subject; body.value = p.body;
         meta.textContent = `To ${p.name} <${p.email}> · ${fmt.dt(p.sendAt, c.brief.timezone)}${p.demo ? ' · test desk, never delivered' : ''}`;
+        const r = c.tailoring?.byTarget?.[p.targetId];
+        why.replaceChildren(...(r && r.email === p.email && p.kind !== 'follow_up' ? [
+          h('div', { class: 'spread', style: 'gap:8px' }, h('strong', {}, 'Why this reporter'), h('div', { class: 'row', style: 'gap:6px' }, fitChip(r), p.tailored ? badge('Written for them') : null)),
+          r.angle ? h('p', { style: 'margin:8px 0 0' }, h('span', { class: 'muted' }, 'Angle: '), r.angle) : null,
+          r.evidence?.length ? h('ul', { class: 'small' }, ...r.evidence.map((e) => h('li', {}, e.point, e.url ? [' ', h('a', { href: e.url, target: '_blank', rel: 'noopener' }, 'read ↗')] : ''))) : h('p', { class: 'small muted' }, 'No recent work of theirs on this topic was found.'),
+          r.offer ? h('p', { class: 'small', style: 'margin:4px 0 0' }, h('span', { class: 'muted' }, 'Offer: '), r.offer) : null,
+          r.risk ? h('p', { class: 'small muted', style: 'margin:4px 0 0' }, `Risk: ${r.risk}`) : null,
+          h('p', { class: 'small muted', style: 'margin:6px 0 0' }, `Based on ${r.articles?.length || 0} recent article${r.articles?.length === 1 ? '' : 's'}${r.articles?.filter((a) => a.excerpt).length ? `, ${r.articles.filter((a) => a.excerpt).length} read in full` : ''}.`),
+        ] : p.kind === 'follow_up' ? [] : [h('p', { class: 'small muted', style: 'margin:0' }, c.tailoring?.summary?.status === 'running' ? 'Being tailored to this reporter now…' : 'Not tailored yet — use “Tailor pitches” on the Media list.')]).filter(Boolean));
         upd();
       }
       body.addEventListener('input', upd); subj.addEventListener('input', upd);
@@ -423,7 +434,7 @@ function assets(c) {
       setTimeout(() => show(0));
       return h('div', { class: 'cols2', style: 'grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)' },
         h('div', { class: 'tablewrap', style: 'max-height:640px;overflow-y:auto' }, h('table', {}, h('tbody', {}, ...rows))),
-        h('div', { class: 'stack' }, meta, h('label', { class: 'f' }, 'Subject', subj), h('label', { class: 'f' }, 'Body', body), count, h('div', { class: 'row' }, saveBtn)));
+        h('div', { class: 'stack' }, meta, why, h('label', { class: 'f' }, 'Subject', subj), h('label', { class: 'f' }, 'Body', body), count, h('div', { class: 'row' }, saveBtn)));
     },
     social: () => {
       const limits = { x: 280, bluesky: 300, threads: 500, mastodon: 500, linkedin: 3000 };
@@ -505,6 +516,55 @@ function researchPanel(c, r) {
   return h('div', { class: 'research', id: 'research-progress', style: 'margin:20px 0' },
     h('div', {}, h('div', { class: 't' }, title), h('div', { class: 'small muted', style: 'margin-top:4px' }, sub), meter),
     action);
+}
+
+// Tailored pitching: progress, then what Relay found (fit per reporter, weak fits held back).
+const FIT = { strong: ['Strong fit', 'ok'], possible: ['Possible fit', 'warn'], weak: ['Weak fit', 'err'], unknown: ['Fit unknown', ''] };
+function fitChip(r) {
+  if (!r || r.relevance === null || r.relevance === undefined) return null;
+  const [label, kind] = FIT[r.verdict] || FIT.unknown;
+  return h('span', { class: `badge ${kind}`, title: [r.angle, ...(r.evidence || []).map((e) => `• ${e.point}`)].filter(Boolean).join('\n') }, `${label} · ${r.relevance}`);
+}
+function tailorPanel(c, s) {
+  s ||= c.tailoring?.summary || { status: 'idle' };
+  if (c.jobs?.length && s.status !== 'done') return null;
+  const start = (btn, force) => busy(btn, 'Starting…', () => api(`campaigns/${c.id}/tailor`, { method: 'POST', body: { force } })).then(() => { toast('Reading each reporter’s recent work…'); route(); });
+  let title, sub, action = null, meter = null, extra = null;
+  if (s.status === 'running') {
+    title = 'Tailoring a pitch for each reporter…';
+    sub = `${s.done} of ${s.of} reporters done · ${s.articlesRead} of their recent articles read so far. Approval waits until this finishes.`;
+    meter = h('div', { class: 'meter' }, h('span', { style: `width:${s.of ? Math.max(5, Math.round((s.done / s.of) * 100)) : 5}%` }));
+  } else if (s.status === 'done') {
+    title = s.by === 'claude' ? `${s.tailored} pitches written for their reporter` : `${s.strong + s.possible + s.weak} reporters checked against their recent work`;
+    sub = `Relay read ${s.articlesRead} recent articles. On the list now: ${s.strong} strong fit${s.strong === 1 ? '' : 's'}, ${s.possible} possible, ${s.weak} weak.${s.heldBack ? ` ${s.heldBack} weak fit${s.heldBack === 1 ? ' was' : 's were'} held back (below, under Removed) — irrelevant pitches are the top reason journalists block senders.` : ''}${s.by !== 'claude' ? ' Add an Anthropic key to have each pitch written for its reporter.' : ''}`;
+    action = c.jobs?.length ? null : h('button', { class: 'btn ghost sm', type: 'button', onclick: (e) => start(e.currentTarget, true) }, 'Tailor again');
+    const held = c.tailoring?.heldBack || [];
+    if (held.length) extra = h('ul', { class: 'small muted', style: 'margin:8px 0 0;padding-left:18px' }, ...held.slice(0, 6).map((x) => h('li', {}, `${x.name} (${x.outlet}) — fit ${x.relevance}: ${x.why}`)));
+  } else if (s.status === 'failed') {
+    title = 'Tailoring could not finish'; sub = s.error || '';
+    action = h('button', { class: 'btn ghost sm', type: 'button', onclick: (e) => start(e.currentTarget, false) }, 'Try again');
+  } else {
+    if (c.jobs?.length) return null;
+    title = 'Tailor each pitch to its reporter';
+    sub = 'Relay reads each reporter’s recent articles, scores how well this story fits their beat, writes their own subject line, hook and angle, and holds back weak fits.';
+    action = h('button', { class: 'btn pri sm', type: 'button', onclick: (e) => start(e.currentTarget, false) }, 'Tailor pitches');
+  }
+  return h('div', { class: 'research', id: 'tailor-progress', style: 'margin:0 0 20px' },
+    h('div', {}, h('div', { class: 't' }, title), h('div', { class: 'small muted', style: 'margin-top:4px' }, sub), meter, extra),
+    action);
+}
+let tailorTimer = null;
+async function watchTailoring(c) {
+  clearTimeout(tailorTimer);
+  const s0 = await api(`campaigns/${c.id}/tailor`).catch(() => null);
+  if (s0?.status !== 'running') return;
+  const tick = async () => {
+    if (state.campaign?.id !== c.id) return;
+    const s = await api(`campaigns/${c.id}/tailor`).catch(() => null);
+    if (s?.status === 'running') { const el = $('#tailor-progress'); if (el) el.replaceWith(tailorPanel(c, s)); tailorTimer = setTimeout(tick, 2500); }
+    else { toast(s?.status === 'done' ? `Pitches tailored — ${s.strong} strong fits${s.heldBack ? `, ${s.heldBack} weak held back` : ''}` : 'Tailoring finished'); route(); }
+  };
+  tailorTimer = setTimeout(tick, 2500);
 }
 
 const SOURCE_LABEL = { import: 'Your list', directory: 'Researched', 'directory-desk': 'Outlet desk', demo: 'Test desk' };
@@ -609,7 +669,7 @@ async function media(c) {
           t.emailProvider === 'apollo' ? null : t.emailSource ? h('a', { href: t.emailSource, target: '_blank', rel: 'noopener' }, 'source ↗') : null)),
         h('td', {}, roleSel),
         h('td', { class: 'num' }, t.score),
-        h('td', { class: 'muted small' }, t.reason));
+        h('td', { class: 'muted small' }, fitChip(c.tailoring?.byTarget?.[t.id]?.email === t.email ? c.tailoring.byTarget[t.id] : null), fitChip(c.tailoring?.byTarget?.[t.id]) ? h('div', { style: 'margin-top:4px' }, c.tailoring.byTarget[t.id].angle || t.reason) : t.reason));
     }));
     if (!rows.length) tbody.append(h('tr', {}, h('td', { colspan: 6, class: 'muted' }, filter.q ? 'Nobody in this campaign matches — see your database below.' : 'Nobody matches this filter.')));
   };
@@ -651,6 +711,7 @@ async function media(c) {
   const searched = (dq.terms || []).slice(0, 4);
   return h('div', { class: 'stack' },
     researchPanel(c),
+    tailorPanel(c),
     searched.length ? h('p', { class: 'small muted' },
       c.analysis.sector ? `Sector: ${c.analysis.sector}. ` : '',
       `Searched recent news for ${searched.map((t) => `“${t}”`).join(', ')}.`,

@@ -19,7 +19,7 @@ export function optOutLine(t) {
   return t.emailProvider === 'apollo' ? `${base} (Your work address came from the Apollo.io business directory.)` : `${base} (I found your address on ${hostOf(t.emailSource)}.)`;
 }
 
-export function pitchFor({ target, kind, core, brief, launchAt, exclusiveDeadline, opener, newsroomUrl }) {
+export function pitchFor({ target, kind, core, brief, launchAt, exclusiveDeadline, opener, newsroomUrl, tailored = null }) {
   const tz = target.timezone || brief.timezone;
   const launch = new Date(launchAt);
   const sender = brief.sender.name || brief.contact.name;
@@ -31,6 +31,9 @@ export function pitchFor({ target, kind, core, brief, launchAt, exclusiveDeadlin
     launch: sn,
     statement: `Statement: ${sn}`,
   }[kind] || sn;
+  // A tailored subject (written for this reporter) replaces the generic one; the stage prefix stays.
+  const fit60 = (x) => (x.length <= 60 ? x : x.slice(0, 61).replace(/\s+\S*$/, '').replace(/[\s,;:–—-]+$/, ''));
+  const tSubject = tailored?.subject ? fit60(`${prefix}${tailored.subject}`) : '';
 
   const ask = {
     exclusive: `I’d like to offer ${target.outlet} this as an exclusive before the public announcement on ${fmtDateTime(launch, tz)}. If you’re interested, please reply by ${fmtDateTime(new Date(exclusiveDeadline), tz)}; after that I’ll offer it elsewhere. ${brief.spokesperson.name} can do an interview before then.`,
@@ -43,9 +46,9 @@ export function pitchFor({ target, kind, core, brief, launchAt, exclusiveDeadlin
   const body = [
     greeting,
     '',
-    `${opener || defaultOpener(target)} ${core.news}${core.detail ? ` ${core.detail}` : ''}`,
+    tailored ? `${tailored.hook} ${tailored.pitch}` : `${opener || defaultOpener(target)} ${core.news}${core.detail ? ` ${core.detail}` : ''}`,
     '',
-    core.whyItMatters ? `${core.whyItMatters}\n` : null,
+    !tailored && core.whyItMatters ? `${core.whyItMatters}\n` : null,
     ask,
     '',
     'Thanks,',
@@ -54,7 +57,7 @@ export function pitchFor({ target, kind, core, brief, launchAt, exclusiveDeadlin
     '',
     optOutLine(target),
   ].filter((x) => x !== null).join('\n');
-  return { subject, body, kind };
+  return { subject: tSubject || subject, body, kind };
 }
 
 export function followUpFor({ target, core, brief, newsroomUrl }) {

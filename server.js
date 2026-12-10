@@ -18,7 +18,7 @@ import { llmAvailable, MODEL, translateCategory, classifyReply } from './src/gen
 import { verifyWebhook, handleInbound, inboundStatus, webhookSecret } from './src/distribute/inbound.js';
 import { runHarvest, harvestRunning, coverageReport, loadState as harvestState, addCategory, removeCategory, startHarvestScheduler, harvestEnabled, nextRunAt, harvestHour } from './src/engine/harvest.js';
 import { TOPICS } from './src/knowledge/topics.js';
-import { runResearch, researchState, researchEnabled } from './src/engine/campaign.js';
+import { runResearch, researchState, researchEnabled, runTailoring, tailoringState, tailorEnabled } from './src/engine/campaign.js';
 import { searchDirectory, directoryStats, forgetJournalist, directoryCsv, flushDirectory } from './src/engine/directory.js';
 import { currentPlan, PLANS, upgradeUrl } from './src/plans.js';
 import { apolloEnabled, apolloCap } from './src/engine/apollo.js';
@@ -233,13 +233,23 @@ async function api(req, res, parts, url) {
       try {
         const c = await createCampaign(body.brief || body, { discover: body.discover, useClaude: body.useClaude });
         exportCampaignFiles(c);
-        if (researchEnabled() && body.research !== false) runResearch(c.id).catch((e) => console.error('research', e.message)); // background
+        // Background: research the reporters, then read each one's recent work and tailor their pitch.
+        const tailorAfter = () => (tailorEnabled() ? runTailoring(c.id) : null);
+        if (researchEnabled() && body.research !== false) runResearch(c.id).then(tailorAfter).catch((e) => console.error('research/tailoring', e.message));
+        else if (process.env.RELAY_OFFLINE !== '1') Promise.resolve().then(tailorAfter).catch((e) => console.error('tailoring', e.message));
         return send(res, 201, { ...c, research: { status: researchEnabled() ? 'running' : 'off' } });
       } catch (e) { throw new HttpError(400, e.message); }
     }
     const camp = getCampaign(b);
     if (!c2 && m === 'GET') return send(res, 200, camp);
-    if (!c2 && m === 'PATCH') { const c = await updateCampaign(camp, await readBody(req)); exportCampaignFiles(c); return send(res, 200, c); }
+    if (!c2 && m === 'PATCH') {
+      const body = await readBody(req);
+      const c = await updateCampaign(camp, body);
+      exportCampaignFiles(c);
+      // New reporters on the list (or an edited story) get their tailored pitch in the background.
+      if ((body.selection || body.brief) && tailorEnabled() && process.env.RELAY_OFFLINE !== '1' && !c.jobs?.length) runTailoring(c.id, { holdBack: !body.selection }).catch((e) => console.error('tailoring', e.message));
+      return send(res, 200, c);
+    }
     if (!c2 && m === 'DELETE') { deleteCampaign(camp.id); return send(res, 200, { ok: true }); }
     try {
       if (c2 === 'approve' && m === 'POST') return send(res, 200, approveCampaign(camp, (await readBody(req)).by || 'operator'));
@@ -264,6 +274,13 @@ async function api(req, res, parts, url) {
         camp.compliance = { ...(camp.compliance || {}), testEmail: r };
         saveCampaign(camp);
         return send(res, 200, r);
+      }
+      if (c2 === 'tailor' && m === 'GET') return send(res, 200, tailoringState(camp.id));
+      if (c2 === 'tailor' && m === 'POST') {
+        if (camp.jobs?.length) throw new HttpError(400, 'Pitches are locked once the campaign has launched.');
+        const body = await readBody(req);
+        runTailoring(camp.id, { force: Boolean(body.force) }).catch((e) => console.error('tailoring', e.message));
+        return send(res, 202, { status: 'running' });
       }
       if (c2 === 'compliance' && m === 'GET') return send(res, 200, complianceChecks(camp));
       if (c2 === 'roles' && m === 'GET') return send(res, 200, rolesAllowed(camp));

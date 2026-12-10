@@ -39,6 +39,13 @@ export function saveCampaign(c) {
     const have = new Set(c.events.map((e) => e.message?.emailId).filter(Boolean));
     for (const e of prev.events) if (e.message?.emailId && !have.has(e.message.emailId)) { c.events.push(e); have.add(e.message.emailId); }
   }
+  // Same for reporters tailored in the background while this copy was being edited.
+  const pt = prev?.tailoring?.byTarget;
+  if (pt && c.tailoring !== undefined) {
+    c.tailoring ||= { byTarget: {} };
+    c.tailoring.byTarget ||= {};
+    for (const [tid, r] of Object.entries(pt)) if (!c.tailoring.byTarget[tid] || String(r.at) > String(c.tailoring.byTarget[tid].at)) c.tailoring.byTarget[tid] = r;
+  } else if (pt && !c.tailoring) c.tailoring = prev.tailoring;
   c.updatedAt = new Date().toISOString();
   writeJson(campaignFile(c.id), c);
   return c;

@@ -352,3 +352,7 @@ input[type=search]::-webkit-search-cancel-button { appearance: none; }
 
 .replies li { padding: 12px 0; }
 .msg { white-space: pre-wrap; font: inherit; margin: 8px 0 0; padding: 10px 12px; background: var(--paper2, rgba(0,0,0,.03)); border-left: 2px solid var(--rule2); max-height: 260px; overflow: auto; }
+
+.why { border: 1px solid var(--rule); border-left: 3px solid var(--acc); padding: 12px 14px; background: var(--paper, transparent); }
+.why:empty { display: none; }
+.why ul { margin: 8px 0 0; padding-left: 18px; }

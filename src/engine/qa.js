@@ -41,7 +41,13 @@ export function runQa({ assets, brief, launchAt, sourceText = '' }) {
   add('PT-1', 'pitches', !tooLong.length, tooLong.length ? `${tooLong.length} pitch(es) over 200 words.` : `All ${pitches.length} pitches ≤ 200 words.`);
   const badSubj = failing((p) => p.subject.length <= 60 && wordCount(p.subject) <= 10 && !/press release/i.test(p.subject) && !allCaps(p.subject).length);
   add('PT-2', 'pitches', !badSubj.length, badSubj.length ? `${badSubj.length} subject line(s) too long or off-style, e.g. “${badSubj[0].subject}”.` : 'Subject lines ≤ 60 chars and ≤ 10 words.');
-  const notPersonal = pitches.filter((p) => p.kind !== 'follow_up' && !(p.outlet && p.body.split('\n').slice(0, 4).join(' ').includes(p.outlet)) && !(p.articleTitle && p.body.includes(p.articleTitle)));
+  const notPersonal = pitches.filter((p) => p.kind !== 'follow_up' && !p.tailored && !(p.outlet && p.body.split('\n').slice(0, 4).join(' ').includes(p.outlet)) && !(p.articleTitle && p.body.includes(p.articleTitle)));
+  const fitted = pitches.filter((p) => p.fit);
+  if (fitted.length) {
+    const weak = fitted.filter((p) => p.fit.verdict === 'weak');
+    const untailored = pitches.filter((p) => !p.tailored && !p.demo && p.kind !== 'follow_up');
+    add('PT-10', 'pitches', !weak.length && !(fitted.some((p) => p.tailored) && untailored.length), weak.length ? `${weak.length} reporter(s) look like a weak fit for this story — their recent coverage is about other topics. Consider removing them.` : untailored.length && fitted.some((p) => p.tailored) ? `${untailored.length} pitch(es) not yet tailored to the reporter's coverage.` : `Every pitch is judged against the reporter's recent coverage${fitted.some((p) => p.tailored) ? ' and written for them' : ''}.`, 'warn');
+  }
   add('PT-3', 'pitches', !notPersonal.length, notPersonal.length ? `${notPersonal.length} pitch(es) without a personalised opener.` : 'Every pitch opens with the reporter’s outlet or article.', 'warn');
   const noAsk = failing((p) => /\?|available|reply|interview|call/i.test(p.body));
   add('PT-5', 'pitches', !noAsk.length, noAsk.length ? `${noAsk.length} pitch(es) without a clear ask.` : 'Every pitch has one clear ask.', 'warn');

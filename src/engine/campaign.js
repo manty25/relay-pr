@@ -11,9 +11,10 @@ import { researchJournalists } from './research.js';
 import { apolloEnabled, apolloFill } from './apollo.js';
 import { currentPlan } from '../plans.js';
 import { personById, asContact, fitFor, personKeyOf } from './people.js';
-import { outletFacts, enrichCampaignProfiles } from './profiles.js';
+import { outletFacts, enrichCampaignProfiles, outletProfile } from './profiles.js';
 import { writeOffline, quoteParagraph } from '../generate/offline.js';
-import { llmAvailable, writeWithClaude, repairWithClaude, inferCoverage, extractFromWebsite, classifyOutletAreas, MODEL } from '../generate/claude.js';
+import { llmAvailable, writeWithClaude, repairWithClaude, inferCoverage, extractFromWebsite, classifyOutletAreas, tailorPitch, MODEL } from '../generate/claude.js';
+import { storyHash, coverageOf, readArticles, offlineFit, tailoringText, weakFits, newFetcher } from './tailor.js';
 import { readWebsite, siteText, offlineSuggestions } from './website.js';
 import { addCategory } from './harvest.js';
 import { outletsInArea } from './area.js';
@@ -299,6 +300,103 @@ export async function runResearch(cid, { fetchImpl, delayMs } = {}) {
 
 export const researchEnabled = () => process.env.RELAY_OFFLINE !== '1' && process.env.RELAY_AUTO_RESEARCH !== '0';
 
+// ---------------------------------------------------------------- tailored pitches (background job, PT-10)
+// For each reporter: read their recent articles, judge fit honestly (with evidence), write their own subject,
+// hook and angle, then hold back weak fits. Runs after research; approval waits until it's done.
+
+const tailorJobs = new Map();
+export const tailorEnabled = () => process.env.RELAY_AUTO_TAILOR !== '0';
+const STAGE_OF = { exclusive: 'exclusive_offer', embargo: 'embargo_prebrief' };
+export function tailoringState(cid) {
+  const job = tailorJobs.get(cid);
+  if (job?.status === 'running') return job;
+  const c = loadCampaign(cid);
+  return c?.tailoring?.summary || { status: 'idle' };
+}
+
+export async function runTailoring(cid, { fetchImpl, delayMs, tailor = llmAvailable() ? tailorPitch : null, force = false, concurrency = 4, holdBack = true, pass = 1 } = {}) {
+  if (tailorJobs.get(cid)?.status === 'running') return tailorJobs.get(cid);
+  const c = loadCampaign(cid);
+  if (!c) throw new Error('Campaign not found');
+  if (c.jobs?.length) return { status: 'locked' };
+  const story = storyHash(c);
+  const by0 = c.tailoring?.byTarget || {};
+  const todo = c.targets.filter((t) => force || !(by0[t.id] && by0[t.id].email === t.email && by0[t.id].story === story && (by0[t.id].by === 'claude' || !tailor)));
+  const job = { status: 'running', startedAt: new Date().toISOString(), done: 0, of: todo.length, articlesRead: 0, by: tailor ? 'claude' : 'rules' };
+  if (!todo.length) return { status: 'done', ...c.tailoring?.summary };
+  tailorJobs.set(cid, job);
+  const fetcher = newFetcher({ fetchImpl, delayMs }, todo.length);
+  const terms = [...new Set([...(c.discovery?.query?.terms || []), ...(c.analysis.specificBeats || []).map((b) => b.replace(/-/g, ' '))])];
+  const usage = { input_tokens: 0, output_tokens: 0 };
+  const queue = [...todo];
+  const worker = async () => {
+    while (queue.length) {
+      const t = queue.shift();
+      let result;
+      try {
+        const person = t.source === 'import' || t.source === 'directory' ? personById(personKeyOf(t)) : null;
+        const articles = await readArticles(coverageOf(t, person, c.discovery?.sample || []), fetcher);
+        job.articlesRead += articles.filter((a) => a.read).length;
+        result = offlineFit(articles, terms);
+        if (tailor && articles.length) {
+          try {
+            const core = c.writerOutput?.pitchCore || {};
+            const r = await tailor({
+              story: { news: core.news || c.brief.news, detail: core.detail, whyItMatters: core.whyItMatters, facts: buildFactSheet(c.brief).facts.map((f) => f.text) },
+              reporter: { name: t.demo ? `${t.outlet} news desk` : t.name, outlet: t.outlet, beats: t.beats || [] },
+              outlet: t.domain ? outletProfile(t.domain, t.outlet) : null, articles, stage: STAGE_OF[t.role] || 'launch',
+            });
+            if (r.usage) { usage.input_tokens += r.usage.input_tokens; usage.output_tokens += r.usage.output_tokens; }
+            result = r;
+          } catch (e) { result = { ...result, error: `Claude: ${e.message}` }; }
+        }
+        result.articles = articles.map(({ read, excerpt, ...a }) => ({ ...a, excerpt: String(excerpt || '').slice(0, 400) }));
+      } catch (e) { result = { relevance: null, verdict: 'unknown', evidence: [], by: 'none', error: e.message, articles: [] }; }
+      // Save each reporter as it finishes (fresh copy: the user may be editing the campaign meanwhile).
+      const fresh = loadCampaign(cid);
+      if (!fresh || fresh.jobs?.length) { queue.length = 0; break; }
+      fresh.tailoring ||= { byTarget: {} };
+      delete result.usage;
+      fresh.tailoring.byTarget[t.id] = { ...result, email: t.email, story, at: new Date().toISOString() };
+      reassemble(fresh);
+      saveCampaign(fresh);
+      job.done++;
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: Math.min(concurrency, todo.length) }, worker));
+    let fresh = loadCampaign(cid);
+    const held = [];
+    if (holdBack && !fresh.jobs?.length) {
+      for (const t of weakFits(fresh, personKeyOf)) {
+        const r = fresh.tailoring.byTarget[t.id];
+        held.push({ key: personKeyOf(t), name: t.demo ? t.outlet : t.name, outlet: t.outlet, relevance: r.relevance, why: r.risk || r.evidence?.[0]?.point || 'Recent coverage is about other topics.' });
+      }
+      if (held.length) { fresh.tailoring.everHeld = [...new Set([...(fresh.tailoring.everHeld || []), ...held.map((x) => x.key)])]; updateSelection(fresh, { remove: held.map((x) => x.key) }); }
+    }
+    const vals = fresh.targets.map((t) => fresh.tailoring.byTarget[t.id]).filter((r) => r && r.email);
+    fresh.tailoring.heldBack = [...(pass > 1 ? fresh.tailoring.heldBack || [] : []), ...held];
+    fresh.tailoring.summary = {
+      status: 'done', finishedAt: new Date().toISOString(), startedAt: job.startedAt, by: job.by, articlesRead: job.articlesRead,
+      tailored: fresh.assets.pitches.filter((p) => p.tailored).length, reporters: fresh.targets.length,
+      strong: vals.filter((r) => r.verdict === 'strong').length, possible: vals.filter((r) => r.verdict === 'possible').length, weak: vals.filter((r) => r.verdict === 'weak').length,
+      heldBack: fresh.tailoring.heldBack.length, usage,
+    };
+    if (usage.input_tokens) fresh.llmUsage = { input_tokens: (fresh.llmUsage?.input_tokens || 0) + usage.input_tokens, output_tokens: (fresh.llmUsage?.output_tokens || 0) + usage.output_tokens };
+    saveCampaign(fresh);
+    audit({ campaignId: cid, action: 'tailored', ...fresh.tailoring.summary, usage: undefined });
+    tailorJobs.delete(cid);
+    // Holding reporters back can bring the next-best ones onto the list: tailor those too (once).
+    if (held.length && pass < 2 && fresh.targets.some((t) => !fresh.tailoring.byTarget[t.id])) return runTailoring(cid, { fetchImpl, delayMs, tailor, concurrency, holdBack: true, pass: pass + 1 });
+    return fresh.tailoring.summary;
+  } catch (e) {
+    tailorJobs.delete(cid);
+    const fresh = loadCampaign(cid);
+    if (fresh) { fresh.tailoring ||= { byTarget: {} }; fresh.tailoring.summary = { status: 'failed', error: e.message, finishedAt: new Date().toISOString() }; saveCampaign(fresh); }
+    return { status: 'failed', error: e.message };
+  }
+}
+
 // ---------------------------------------------------------------- assets
 
 export async function generateAssets(c, { useClaude } = {}) {
@@ -306,7 +404,7 @@ export async function generateAssets(c, { useClaude } = {}) {
   const { brief } = c;
   const factSheet = buildFactSheet(brief);
   const ctx = { brief, analysis: c.analysis, factSheet, targets: c.targets, launchAt: c.plan.launchAt, terms: c.discovery?.query?.terms || [], site: c.site };
-  const sourceText = siteText(c.site);
+  const sourceText = `${siteText(c.site)}\n${tailoringText(c)}`;
   let out = null, usage = null, writer = { name: 'offline', model: null, note: '' };
   const wantClaude = useClaude ?? llmAvailable();
 
@@ -346,7 +444,7 @@ export async function generateAssets(c, { useClaude } = {}) {
 export function reassemble(c) {
   const factSheet = buildFactSheet(c.brief);
   c.assets = assemble(c, c.writerOutput, factSheet);
-  c.qa = runQa({ assets: c.assets, brief: c.brief, launchAt: c.plan.launchAt, sourceText: siteText(c.site) });
+  c.qa = runQa({ assets: c.assets, brief: c.brief, launchAt: c.plan.launchAt, sourceText: `${siteText(c.site)}\n${tailoringText(c)}` });
   c.plan.keyMessages = keyMessages(c.brief, factSheet, c.assets.pressRelease.quotes[0]);
   c.estimates = estimate({ plan: c.plan, targets: c.targets, nw: c.analysis.newsworthiness, llmUsage: c.llmUsage });
   return c;
@@ -394,9 +492,13 @@ function assemble(c, out, factSheet) {
   const embargoStep = plan.timeline.find((s) => s.phase === 'embargo_prebrief');
   const followStep = plan.timeline.find((s) => s.phase === 'follow_up');
   const pitches = [];
+  const story = storyHash(c);
   const mk = (t, kind, stage, sendAt, extra = {}) => {
-    const p = pitchFor({ target: t, kind, core, brief, launchAt: plan.launchAt, exclusiveDeadline: exclusiveStep?.deadline || plan.launchAt, opener: out.openers?.[t.id], newsroomUrl: pitchLink });
-    pitches.push({ id: `${stage}:${t.id}`, targetId: t.id, name: t.name, email: t.email, outlet: t.outlet, articleTitle: t.recentArticle?.title || '', demo: Boolean(t.demo), stage, sendAt, ...p, ...extra });
+    const tr = c.tailoring?.byTarget?.[t.id];
+    const tailored = tr && tr.email === t.email && tr.story === story && tr.hook && tr.pitch ? tr : null;
+    const p = pitchFor({ target: t, kind, core, brief, launchAt: plan.launchAt, exclusiveDeadline: exclusiveStep?.deadline || plan.launchAt, opener: out.openers?.[t.id], newsroomUrl: pitchLink, tailored });
+    const fit = tr && tr.email === t.email && tr.relevance !== null && tr.relevance !== undefined ? { relevance: tr.relevance, verdict: tr.verdict, by: tr.by } : null;
+    pitches.push({ id: `${stage}:${t.id}`, targetId: t.id, name: t.name, email: t.email, outlet: t.outlet, articleTitle: t.recentArticle?.title || '', demo: Boolean(t.demo), stage, sendAt, ...p, tailored: Boolean(tailored), fit, ...extra });
   };
   const crisis = plan.flags.mode === 'crisis';
   const backups = c.targets.filter((t) => /^exclusive_backup/.test(t.role)).sort((a, b) => a.role.localeCompare(b.role));
@@ -469,7 +571,7 @@ export async function updateCampaign(c, patch = {}) {
   }
   if (patch.retarget && !c.jobs?.length) { retarget(c); reassemble(c); c.approvedAt = null; }
   if (patch.selection) updateSelection(c, patch.selection);
-  c.qa = runQa({ assets: c.assets, brief: c.brief, launchAt: c.plan.launchAt, sourceText: siteText(c.site) });
+  c.qa = runQa({ assets: c.assets, brief: c.brief, launchAt: c.plan.launchAt, sourceText: `${siteText(c.site)}\n${tailoringText(c)}` });
   saveCampaign(c);
   return c;
 }
@@ -477,6 +579,8 @@ export async function updateCampaign(c, patch = {}) {
 // ---------------------------------------------------------------- approval & launch
 
 export function approveCampaign(c, by = 'operator') {
+  const tj = tailorJobs.get(c.id);
+  if (tj?.status === 'running') throw new Error(`Relay is still tailoring pitches (${tj.done} of ${tj.of} reporters). Approve when it finishes.`);
   if (c.mode === 'live' && c.qa.errors > 0) throw new Error(`Fix ${c.qa.errors} blocking quality issue(s) before approving a live campaign.`);
   c.approvedAt = new Date().toISOString();
   c.approvedBy = by;

@@ -54,6 +54,7 @@ without losing the things journalists actually reward (relevance, accuracy, brev
 | PT-7 | Exclusive and embargo terms are explicit: what, until when, with time zone. | automatic |
 | PT-8 | At most one follow-up, 3–4 business days later, adding something new. | enforced by scheduler |
 | PT-9 | Plain text, no tracking pixel. | enforced by sender |
+| PT-10 | Every pitch is judged against the reporter's own recent coverage before sending: an evidence-backed fit score, an angle and wording written for them, and weak fits held back (never a reporter the user added). | Relevance is the top reason journalists reject pitches and block senders (Muck Rack State of Journalism 2025; Cision State of the Media 2025). |
 
 ## 4. Social standards (SO)
 

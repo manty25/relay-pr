@@ -1,6 +1,7 @@
 // Public API.
 import path from 'node:path';
-import { createCampaign, approveCampaign, launchCampaign } from './engine/campaign.js';
+import { createCampaign, approveCampaign, launchCampaign, runTailoring, tailorEnabled, loadCampaign } from './engine/campaign.js';
+import { llmAvailable } from './generate/claude.js';
 import { makeReplySimulator, simulateOutcomes } from './engine/simulate.js';
 import { computeReport, reportHtml } from './engine/report.js';
 import { writeText, campaignDir, saveCampaign, writeJson } from './store.js';
@@ -41,7 +42,12 @@ export function exportCampaignFiles(c) {
 }
 
 export async function runTestCampaign(input = SAMPLE_BRIEF, opts = {}) {
-  const c = await createCampaign(input, { ...opts, mode: 'test' });
+  let c = await createCampaign(input, { ...opts, mode: 'test' });
+  // A full test shows the real thing: pitches tailored to each reporter (when Claude is available).
+  if (tailorEnabled() && opts.tailor !== false && (opts.tailorFn || llmAvailable())) {
+    await runTailoring(c.id, { fetchImpl: opts.fetchImpl, delayMs: opts.delayMs, ...(opts.tailorFn ? { tailor: opts.tailorFn } : {}) });
+    c = loadCampaign(c.id);
+  }
   approveCampaign(c, opts.approvedBy || 'test-run');
   await launchCampaign(c, { simulateReplies: opts.simulate === false ? undefined : makeReplySimulator(c) });
   if (opts.simulate !== false) simulateOutcomes(c);
