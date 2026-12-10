@@ -82,8 +82,8 @@ test('with sign-in on: app and API need a session (or the operator password); /h
   try {
     assert.equal((await fetch(`${base}/healthz`)).status, 200);
     const home = await fetch(`${base}/`, { redirect: 'manual' });
-    assert.equal(home.status, 302, 'the app sends you to sign in');
-    assert.equal(home.headers.get('location'), '/login');
+    assert.equal(home.status, 200, 'signed out, the front page is the About page');
+    assert.doesNotMatch(await home.text(), /<script[^>]+app\.js/, 'not the app');
     assert.equal((await fetch(`${base}/api/campaigns`)).status, 401);
     const auth = { authorization: 'Basic ' + Buffer.from('relay:s3cret-pass').toString('base64'), 'x-relay-operator': '1' };
     assert.equal((await fetch(`${base}/api/campaigns`, { headers: auth })).status, 200);

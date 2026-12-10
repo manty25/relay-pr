@@ -45,7 +45,11 @@ async function signInByCode(email) {
 test('signed out: the API refuses, the app redirects to sign-in, the sign-in page is public', async () => {
   assert.equal((await req('/api/campaigns')).status, 401);
   const home = await req('/');
-  assert.equal(home.status, 302); assert.equal(home.headers.get('location'), '/login');
+  assert.equal(home.status, 200, 'visitors get the About page at the front door');
+  assert.match(home.body, /Press coverage, <em>without<\/em> the agency/);
+  assert.match(home.body, /href="\/login">Sign in/);
+  const old = await req('/index.html');
+  assert.equal(old.status, 302); assert.equal(old.headers.get('location'), '/login');
   const login = await req('/login');
   assert.equal(login.status, 200); assert.match(login.body, /Sign in/);
   assert.deepEqual((await req('/auth/config')).body, { required: true, google: false, email: true });
@@ -113,7 +117,8 @@ test('changes from another site are refused; the operator password acts as the o
   process.env.RELAY_PASSWORD = 'op-pass';
   const basic = { authorization: 'Basic ' + Buffer.from('x:op-pass').toString('base64') };
   assert.equal((await req('/api/campaigns', { headers: basic })).status, 401, 'a password a browser remembers is not enough');
-  assert.equal((await req('/', { headers: basic })).status, 302, 'the app still asks the browser to sign in');
+  const front = await req('/', { headers: basic });
+  assert.equal(front.status, 200); assert.doesNotMatch(front.body, /app\.js/, 'a remembered password still doesn’t open the app');
   const op = await req('/api/campaigns', { headers: { ...basic, 'x-relay-operator': '1' } });
   assert.deepEqual(op.body.map((c) => c.id), ['cmp_legacy1']);
   delete process.env.RELAY_PASSWORD;
@@ -139,4 +144,15 @@ test('Admin: the owner sees overview, users, research and system; others are ref
   assert.equal((await req('/api/harvest/categories', { cookie: b, body: { remove: 'legal' } })).status, 403);
   const st = (await req('/api/status', { cookie: b })).body;
   assert.equal(st.apollo, undefined, 'users never see the address lookup service');
+});
+
+test('signed in, the front page is the app, and Sign in on the About page goes straight to it', async () => {
+  const c = await signInByCode('front@door.example');
+  const home = await req('/', { cookie: c });
+  assert.equal(home.status, 200);
+  assert.match(home.body, /app\.js/, 'the app, not the About page');
+  const login = await req('/login?next=/%23/campaigns', { cookie: c });
+  assert.equal(login.status, 302);
+  assert.equal(login.headers.get('location'), '/#/campaigns');
+  assert.equal((await req('/login?next=//evil.example', { cookie: c })).headers.get('location'), '/', 'only this site');
 });

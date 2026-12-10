@@ -170,7 +170,8 @@ async function authRoutes(req, res, url) {
   const m = req.method, p = url.pathname;
   const redirect = (to, cookie) => { res.writeHead(302, { location: to, 'cache-control': 'no-store', ...(cookie ? { 'set-cookie': cookie } : {}) }); res.end(); };
   const fail = (msg) => redirect(`/login?error=${encodeURIComponent(msg)}`);
-  if (p === '/login' && m === 'GET') return serveFile(res, PUBLIC, 'login.html'), true;
+  // Already signed in (e.g. the About page's Sign in button): straight into the app.
+  if (p === '/login' && m === 'GET') { if (auth.authRequired() && auth.sessionUser(req)) return redirect(auth.safeNext(url.searchParams.get('next'))), true; return serveFile(res, PUBLIC, 'login.html'), true; }
   if (p === '/auth/config' && m === 'GET') return send(res, 200, { required: auth.authRequired(), google: auth.googleConfigured(), email: auth.emailConfigured() }), true;
   if (p === '/auth/google' && m === 'GET') {
     if (!auth.googleConfigured()) return fail('Google sign-in isn’t set up on this server.'), true;
@@ -557,7 +558,9 @@ export function createServer() {
       const who = whoIs(req);
       if (!who.ok) {
         if (parts[1] === 'api') return send(res, 401, { error: 'Please sign in.', signIn: '/login' });
-        if (url.pathname === '/' || url.pathname === '/index.html') { res.writeHead(302, { location: '/login', 'cache-control': 'no-store' }); return res.end(); }
+        // The front page for visitors is the About page (what it is, and Sign in); the app is for signed-in users.
+        if (url.pathname === '/') return serveFile(res, PUBLIC, 'about.html');
+        if (url.pathname === '/index.html') { res.writeHead(302, { location: '/login', 'cache-control': 'no-store' }); return res.end(); }
         // Static assets (styles, fonts, scripts) carry no data and stay public.
         return serveFile(res, PUBLIC, url.pathname.slice(1));
       }

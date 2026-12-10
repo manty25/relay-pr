@@ -290,8 +290,9 @@ campaigns when this arrived start with tips seen and no checklist.
 
 ### About page and inquiries
 
-`/about` is a public page for new visitors: the problem Relay solves, how it works, what we promise, and a form
-to ask a question. The sign-in page and the account menu link to it.
+`/about` is a public page for new visitors, and it's also the front page (`/`) for anyone not signed in; signed-in
+users get the app there, and Sign in takes them straight in. It explains the problem Relay solves, how it works,
+what we promise, and has a form to ask a question. The sign-in page and the account menu link to it.
 
 Inquiries are kept in Admin → **Inquiries** (new ones are also flagged on the Overview), where you can reply by
 email and mark them handled. With an email service connected, each one is also emailed to `RELAY_INQUIRY_TO`

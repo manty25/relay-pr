@@ -28,7 +28,7 @@ test('names are cleaned so they’re safe in pages, scripts and email headers', 
 
 test('by default everything says Relay', async () => {
   assert.equal(brand.brandName(), 'Relay');
-  assert.match(await page('/about'), /<a class="brand" href="\/about" aria-label="Relay">Relay<i>\.<\/i><\/a>/);
+  assert.match(await page('/about'), /<a class="brand" href="\/" aria-label="Relay">Relay<i>\.<\/i><\/a>/);
 });
 
 test('only the administrator can rename', async () => {
