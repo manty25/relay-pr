@@ -146,6 +146,24 @@ you haven't approved don't count, and neither do test-mode campaigns (never sent
 the address stays visible to you even if you later edit the list. Addresses in your own uploaded list always show. Search doesn't match on hidden addresses, and the
 raw directory API is for the administrator (Admin → Export database has everything).
 
+### Address formats (Admin → Addresses)
+
+Newsrooms use a few address formats (first.last, flast, f.last, first…). Relay learns each outlet's format and works
+out a likely address for every journalist there:
+
+1. From addresses the outlets published for our journalists, including outlets that mail from a parent company's
+   domain (Breaking Defense → breakingmedia.com). Apollo-sourced addresses aren't used, as their licence is for
+   internal use only.
+2. From each remaining outlet's own pages: staff, masthead, contact and Impressum pages (in several languages),
+   the sitemap, author pages and article footers ("Reach Sam Lee at slee@…"). Names are paired with addresses on
+   the page; a journalist of ours whose own address is published there gets it as a published address.
+3. Names are matched with accents dropped or, where an outlet does, German spelling (ä → ae), with Spanish first
+   surnames, joined particles ("van der Berg") and hyphenated first names.
+
+An outlet's format is *confirmed* when two or more people's addresses agree. Likely addresses are never shown to
+users or sent to until a verification service confirms them. The crawl runs from Admin → Addresses (up to 50
+minutes a run, politely, respecting robots.txt) and for 30 minutes after each daily research run.
+
 ### Journalist cards: who to pitch
 
 Click any journalist's name, in a campaign's Media list, on the Journalists page or via "Details" in Add

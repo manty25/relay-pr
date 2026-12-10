@@ -1364,7 +1364,7 @@ function renderRadarSetup(r) {
 
 // The Admin tab: the shared journalist database, the daily research that fills it, users and system health.
 // Sections: Overview (what needs attention + numbers + growth), Research, Coverage, Users, System.
-const ADMIN_TABS = [['overview', 'Overview'], ['research', 'Research'], ['coverage', 'Coverage'], ['users', 'Users'], ['inquiries', 'Inquiries'], ['system', 'System']];
+const ADMIN_TABS = [['overview', 'Overview'], ['research', 'Research'], ['coverage', 'Coverage'], ['addresses', 'Addresses'], ['users', 'Users'], ['inquiries', 'Inquiries'], ['system', 'System']];
 const STATE_LABEL = { ok: ['Working', 'ok', '✓'], off: ['Off', '', '–'], info: ['Info', '', 'i'], warning: ['Needs attention', 'warn', '!'], critical: ['Not working', 'err', '✕'] };
 let adminTimer = null;
 
@@ -1389,7 +1389,7 @@ async function viewAdmin(sub = 'overview') {
           running ? `Researching… ${R.running.done || 0}/${R.running.of || '…'}` : 'Run research now'))),
     h('nav', { class: 'tabs', 'aria-label': 'Admin sections' }, ...ADMIN_TABS.map(([k, l], i) => h('a', { href: `#/admin/${k}`, 'aria-current': k === sub ? 'page' : null }, l, k === 'inquiries' && ov.inquiriesNew ? h('span', { class: 'count', 'aria-label': `${ov.inquiriesNew} new` }, String(ov.inquiriesNew)) : null, kbd(String(i + 1))))),
     body);
-  const section = { overview: adminOverviewView, research: adminResearchView, coverage: adminCoverageView, users: adminUsersView, inquiries: adminInquiriesView, system: adminSystemView }[sub];
+  const section = { overview: adminOverviewView, research: adminResearchView, coverage: adminCoverageView, addresses: adminAddressesView, users: adminUsersView, inquiries: adminInquiriesView, system: adminSystemView }[sub];
   body.append(await section(ov, runNow));
   // While research runs, keep the page current.
   if (running) adminTimer = setTimeout(() => { if (state.view === 'admin' && !document.querySelector('.admin input:focus')) viewAdmin(sub); }, 4000);
@@ -1570,6 +1570,40 @@ async function adminUsersView() {
         h('td', { class: r.firstOwnAt ? '' : 'muted' }, r.firstOwnAt ? `after ${dur(r.hoursToFirst)}` : r.legacy ? '—' : r.example ? 'only the example' : 'not yet'),
         h('td', { class: 'num' }, n0(r.campaigns)), h('td', { class: 'num' }, n0(r.live)), h('td', { class: 'num' }, `${n0(r.pitches30d)}${r.replies30d ? ` · ${n0(r.replies30d)} replies` : ''}`),
         h('td', {}, r.admin ? badge('Admin', 'ok') : null)))))));
+}
+
+// Address formats per outlet: how many journalists have an address, a likely one (from their outlet's format,
+// not yet verified), or none yet; and the outlets where the most are missing.
+const CONF = { confirmed: ['Confirmed', 'ok'], single: ['One example', ''], mixed: ['Unclear', 'warn'], none: ['Not found yet', ''] };
+async function adminAddressesView() {
+  const d = await api('admin/formats');
+  const c = d.counts, total = c.journalists || 1;
+  const share = (n) => `${Math.round((n / total) * 100)}%`;
+  const parts = [['Address on file', c.withAddress, 'var(--ok)'], ['Likely: format confirmed', c.likelyConfirmed, 'var(--acc)'], ['Likely: one example', c.likelySingle, 'color-mix(in srgb, var(--acc) 45%, var(--sunk))'], ['No format yet', c.noFormat, 'var(--sunk)']];
+  const j = d.job;
+  const run = (btn) => busy(btn, 'Starting…', () => api('admin/formats/run', { method: 'POST', body: {} })).then(() => { toast('Reading outlets’ pages for their address formats'); setTimeout(() => viewAdmin('addresses'), 1500); });
+  if (j.running) setTimeout(() => { if (state.view === 'admin' && location.hash.startsWith('#/admin/addresses') && !document.querySelector('.admin input:focus')) viewAdmin('addresses'); }, 5000);
+  return h('div', { class: 'stack', style: 'gap:18px' },
+    h('p', { class: 'muted', style: 'margin:0;max-width:80ch' }, 'Newsrooms use a few address formats (first.last, flast…). Relay learns each outlet’s from addresses it publishes, then works out a likely address for every journalist there. Likely addresses aren’t shown to users or sent to until a verification service confirms them.'),
+    h('section', { class: 'sec' }, h('h4', {}, 'Journalists by address status', h('span', {}, `${n0(c.journalists)} journalists`)),
+      h('div', { class: 'stackbar', role: 'img', 'aria-label': parts.map(([l, n]) => `${l}: ${n}`).join(', ') }, ...parts.filter(([, n]) => n > 0).map(([l, n, col]) => h('span', { style: `width:${(n / total) * 100}%;background:${col}`, title: `${l}: ${n0(n)} (${share(n)})` }))),
+      h('ul', { class: 'stacklegend' }, ...parts.map(([l, n, col]) => h('li', {}, h('i', { style: `background:${col}` }), h('span', {}, l), h('b', {}, n0(n)), h('span', { class: 'muted' }, share(n)))))),
+    h('section', { class: 'sec' }, h('h4', {}, 'Reading outlets’ pages', h('span', {}, j.running ? `${n0(j.done)} of ${n0(j.total)} outlets` : d.runs[0] ? `last run ${fmt.rel(d.runs[0].finishedAt)}` : 'not run yet')),
+      j.running ? h('div', { style: 'margin-top:12px' }, h('div', { class: 'meter' }, h('span', { style: `width:${j.total ? Math.round((j.done / j.total) * 100) : 2}%` })),
+        h('p', { class: 'small muted', style: 'margin:8px 0 0' }, `Now reading ${j.current || '…'} · ${n0(j.outletsWithFormat)} outlets gained a format · ${n0(j.published)} published addresses found for our journalists. Runs at most 50 minutes; run it again to continue.`))
+        : h('div', { class: 'row', style: 'gap:12px;margin-top:12px;align-items:center' }, h('button', { class: 'btn pri sm', type: 'button', onclick: (e) => run(e.currentTarget) }, 'Find address formats'),
+          h('span', { class: 'small muted' }, `${n0(d.outletTotals.known)} outlet${d.outletTotals.known === 1 ? '' : 's'} confirmed · ${n0(d.outletTotals.single)} with one example · ${n0(d.outletTotals.crawled)} read so far. It also runs after each daily research.`)),
+      d.runs.length ? h('p', { class: 'small muted', style: 'margin:10px 0 0' }, `Recent runs: ${d.runs.map((r) => `${r.outlets}/${r.of} outlets, +${r.newFormats} formats, +${r.published} published`).join(' · ')}`) : null),
+    h('section', { class: 'sec' }, h('h4', {}, 'Outlets with the most journalists missing an address', h('span', {}, Object.entries(d.formatMix).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, n]) => `${k} ${n}`).join(' · '))),
+      h('div', { class: 'tablewrap', style: 'margin-top:8px' }, h('table', {},
+        h('thead', {}, h('tr', {}, h('th', {}, 'Outlet'), h('th', { class: 'num' }, 'Missing'), h('th', {}, 'Format'), h('th', {}, 'Status'), h('th', { class: 'num' }, 'Examples'))),
+        h('tbody', {}, ...d.outlets.map((o) => h('tr', {},
+          h('td', {}, h('div', {}, o.outlet || o.site), h('div', { class: 'small muted' }, o.site)),
+          h('td', { class: 'num' }, n0(o.missing)),
+          h('td', { class: 'mono small' }, o.example ? o.example.replace(/^[^@]+/, (l) => `${l}`) : '—', o.format ? h('div', { class: 'small muted', style: 'font-family:var(--sans)' }, o.format) : null),
+          h('td', {}, badge(...(CONF[o.confidence] || CONF.none)), o.crawledAt ? h('div', { class: 'small muted' }, `read ${fmt.rel(o.crawledAt)}`) : null),
+          h('td', { class: 'num' }, n0(o.evidence)))))))),
+    h('p', { class: 'small muted', style: 'margin:0' }, 'Format examples use the name Jane Smith. Addresses from Apollo aren’t used to learn formats.'));
 }
 
 // Messages from the public About page.
@@ -1863,7 +1897,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'a' && state.campaign && !state.campaign.jobs?.length) { e.preventDefault(); openAddJournalists(state.campaign); }
   else if (e.key === '/' && state.view === 'new') { e.preventDefault(); $('#news')?.focus(); }
   else if (/^[1-5]$/.test(e.key) && state.campaign) { location.hash = `#/c/${state.campaign.id}/${TABS[Number(e.key) - 1][0]}`; }
-  else if (/^[1-6]$/.test(e.key) && state.view === 'admin') { location.hash = `#/admin/${ADMIN_TABS[Number(e.key) - 1][0]}`; }
+  else if (/^[1-7]$/.test(e.key) && state.view === 'admin') { location.hash = `#/admin/${ADMIN_TABS[Number(e.key) - 1][0]}`; }
 });
 $('#palette-btn').addEventListener('click', openPalette);
 

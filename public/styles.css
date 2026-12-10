@@ -657,3 +657,11 @@ body:has(.startercard) .starterwrap { display: none; }
   .starterpill { height: 38px; padding: 0 12px 0 10px; gap: 6px; font-size: 13px; }
   .starterpill .lbl { display: none; } /* the button's label still says "Getting started" to screen readers */
 }
+/* Admin: address status bar */
+.stackbar { display: flex; height: 22px; border-radius: 4px; overflow: hidden; margin-top: 14px; background: var(--sunk); }
+.stackbar span { display: block; height: 100%; min-width: 2px; }
+.stackbar span + span { box-shadow: inset 2px 0 0 var(--card); }
+.stacklegend { list-style: none; padding: 0; margin: 12px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px 18px; font-size: 14px; }
+.stacklegend li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+.stacklegend i { width: 12px; height: 12px; border-radius: 2px; }
+.stacklegend b { font-variant-numeric: tabular-nums; }

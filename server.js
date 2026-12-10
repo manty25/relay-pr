@@ -35,6 +35,7 @@ import { greeting as greetingFor } from './src/engine/inbox.js';
 import { brandName, brandText, brandSource, setBrandName, DEFAULT_BRAND, B } from './src/brand.js';
 import { BOOT_ID, redirectFor, startCanonicalChecks } from './src/canonical.js';
 import { onboardingState, updateOnboarding } from './src/engine/onboarding.js';
+import { formatsOverview, runFormatDiscovery, formatJobStatus } from './src/engine/formats.js';
 import { addInquiry, listInquiries, setInquiryStatus, inquiryText, TOPICS as INQUIRY_TOPICS } from './src/engine/inquiries.js';
 import { rolesAllowed, previewBrief, websiteSuggestions } from './src/engine/campaign.js';
 import { ensureOutletProfile, ensureRecentArticles, articlesFor, outletProfile, startArticleBackfill, backfillStatus, needsArticles } from './src/engine/profiles.js';
@@ -316,10 +317,17 @@ async function api(req, res, parts, url) {
     if (b === 'research') return send(res, 200, researchOverview());
     if (b === 'system') return send(res, 200, systemOverview());
     if (b === 'database.csv') return send(res, 200, directoryCsv(searchDirectory({ limit: Infinity }).rows), TYPES['.csv']);
+    if (b === 'formats') return send(res, 200, formatsOverview());
     if (b === 'brand') return send(res, 200, { name: brandName(), source: brandSource(), default: DEFAULT_BRAND, env: process.env.RELAY_BRAND_NAME || '' });
     if (b === 'inquiries') return send(res, 200, { rows: listInquiries(), topics: INQUIRY_TOPICS, inbox: auth.inquiryInbox(), emailOn: auth.emailConfigured() });
   }
   // The product name everywhere: pages, emails, the footer on pitches. Empty goes back to RELAY_BRAND_NAME or the default.
+  // Address formats: read outlets' own pages in the background (about 50 minutes at most per run).
+  if (a === 'admin' && m === 'POST' && b === 'formats' && c2 === 'run') {
+    if (process.env.RELAY_OFFLINE === '1') throw new HttpError(400, 'Reading outlets needs internet access (RELAY_OFFLINE is set).');
+    if (!formatJobStatus().running) runFormatDiscovery().catch((e) => console.error('formats', e.message));
+    return send(res, 202, formatJobStatus());
+  }
   if (a === 'admin' && m === 'POST' && b === 'brand') {
     const body = await readBody(req);
     const name = setBrandName(body.name);
